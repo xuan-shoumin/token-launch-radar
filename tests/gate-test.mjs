@@ -79,7 +79,8 @@ check('board_file', () => {
   assert.ok(bytes.length <= 8*1024*1024,'board over 8 MiB');
   board = JSON.parse(bytes.toString('utf8'));
   assert.ok(Array.isArray(board.rows),'rows not array');
-  assert.ok(board.rows.length >= 100 && board.rows.length <= 4000,'row count');
+  const minimumRows = Number(process.env.TOKEN_RADAR_MIN_ROWS ?? 100);
+  assert.ok(board.rows.length >= minimumRows && board.rows.length <= 4000,'row count');
   const slugs = new Set(snapshot.protocols.map(p => p.slug));
   const seen = new Set();
   for (const row of board.rows) {

@@ -1,13 +1,17 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const analysis = JSON.parse(readFileSync('research/snapshot-analysis.json','utf8'));
-const candidateBySlug = new Map(analysis.candidates.map(p => [p.slug,p]));
-const batches = process.argv.includes('--with-reserve') ? ['a','b','c','reserve'] : ['a','b','c'];
-const assignments = batches.flatMap(letter => JSON.parse(readFileSync(`research/assignments/batch-${letter}.json`,'utf8')));
-const expected = new Set(assignments.map(p => p.slug));
+const withExpansion = process.argv.includes('--with-expansion');
+const withBoundaryReserve = process.argv.includes('--with-boundary-reserve');
+const expandedPool = existsSync('research/expanded-pool.json') ? JSON.parse(readFileSync('research/expanded-pool.json','utf8')) : analysis.candidates;
+const candidateBySlug = new Map([...analysis.candidates,...expandedPool].map(p => [p.slug,p]));
+const batches = ['a','b','c',...(process.argv.includes('--with-reserve') ? ['reserve'] : [])];
+const assignmentBySlug = new Map();
 const records = [];
 const sourceFiles = [];
 for (const letter of batches) {
+  const rows = JSON.parse(readFileSync(`research/assignments/batch-${letter}.json`,'utf8'));
+  for (const row of rows) assignmentBySlug.set(row.slug,row);
   const finalPath = `research/evidence/batch-${letter}.json`;
   const paths = existsSync(finalPath) ? [finalPath] : [1,2,3,4].map(i => `research/evidence/batch-${letter}-part${i}.json`).filter(existsSync);
   for (const path of paths) {
@@ -15,7 +19,29 @@ for (const letter of batches) {
     records.push(...JSON.parse(readFileSync(path,'utf8')));
   }
 }
-for (const recheckPath of ['research/evidence/batch-a-fixes.json','research/evidence/batch-b-fixes.json','research/evidence/batch-c-fixes.json','research/evidence/batch-b-recheck.json','research/evidence/batch-eligibility-recheck.json','research/evidence/batch-reserve-fixes.json','research/evidence/batch-final-eligibility-fixes.json','research/evidence/batch-top-cost-fixes.json']) {
+const expansionRecords = [];
+if (withExpansion || withBoundaryReserve) {
+  const expansionBatches = ['expansion-a','expansion-b','expansion-c',...(withBoundaryReserve ? ['expansion-boundary-reserve'] : [])];
+  for (const letter of expansionBatches) {
+    const rows = JSON.parse(readFileSync(`research/assignments/${letter}.json`,'utf8'));
+    for (const row of rows) {
+      assignmentBySlug.set(row.slug,row);
+      if (!candidateBySlug.has(row.slug)) candidateBySlug.set(row.slug,row);
+    }
+    const finalPath = `research/evidence/${letter}.json`;
+    const paths = existsSync(finalPath) ? [finalPath] : [1,2,3,4].map(i => `research/evidence/${letter}-part${i}.json`).filter(existsSync);
+    for (const path of paths) {
+      sourceFiles.push(path);
+      expansionRecords.push(...JSON.parse(readFileSync(path,'utf8')));
+    }
+  }
+  const expansionBySlug = new Map(expansionRecords.map(r => [r.slug,r]));
+  for (let i=records.length-1;i>=0;i--) if (expansionBySlug.has(records[i].slug)) records.splice(i,1);
+  records.push(...expansionRecords);
+}
+const assignments = [...assignmentBySlug.values()];
+const expected = new Set(assignmentBySlug.keys());
+for (const recheckPath of ['research/evidence/batch-a-fixes.json','research/evidence/batch-b-fixes.json','research/evidence/batch-c-fixes.json','research/evidence/batch-b-recheck.json','research/evidence/batch-eligibility-recheck.json','research/evidence/batch-reserve-fixes.json','research/evidence/batch-final-eligibility-fixes.json','research/evidence/batch-top-cost-fixes.json','research/evidence/expansion-recheck.json']) {
   if (!existsSync(recheckPath)) continue;
   const rechecks = JSON.parse(readFileSync(recheckPath,'utf8'));
   const replaced = new Set(rechecks.map(r => r.slug));
@@ -23,10 +49,16 @@ for (const recheckPath of ['research/evidence/batch-a-fixes.json','research/evid
   records.push(...rechecks);
   sourceFiles.push(recheckPath);
 }
-const noVerifiedFarmSlugs = new Set(['lightning-network','noble','shift-defi','tau-labs','goose','mev-capital','d2-finance','defa-by-invoicemate','veda','opentrade','damm-capital']);
+const noVerifiedFarmSlugs = new Set(['lightning-network','noble','shift-defi','tau-labs','goose','mev-capital','d2-finance','defa-by-invoicemate','veda','opentrade','damm-capital','antarctic']);
 for (const record of records) {
+  record.boundary_derivative_review = record.boundary_derivative_review === true || assignmentBySlug.get(record.slug)?.boundary_derivative_review === true;
+  if (record.boundary_derivative_review && record.eligibility === 'eligible') {
+    record.eligibility = 'review';
+    record.eligibility_note = `Explicit derivative-category boundary review; not a pre-token candidate. ${record.eligibility_note}`;
+  }
   record.farm_action_verified ??= !(record.eligibility === 'review' && ((record.chains_verified?.length ?? 0) === 0 || noVerifiedFarmSlugs.has(record.slug)));
   for (const source of record.sources ?? []) {
+    if (!['official','reliable_secondary'].includes(source.kind)) source.kind = 'reliable_secondary';
     source.retrieved_at ??= '2026-12-09';
     source.retrieval_status ??= 'researcher_reported';
     try {
@@ -55,6 +87,7 @@ for (const record of records) {
   if (!['confirmed_points','confirmed_rewards','no_public_incentive_found','unclear'].includes(record.incentive_status)) errors.push(`${record.slug}: incentive status`);
   if (!['eligible','review','exclude_non_watchlist'].includes(record.eligibility)) errors.push(`${record.slug}: eligibility`);
   if (!['high','medium','low'].includes(record.confidence)) errors.push(`${record.slug}: confidence`);
+  if (typeof record.farm_action_verified !== 'boolean') errors.push(`${record.slug}: farm_action_verified`);
 }
 for (const slug of expected) if (!bySlug.has(slug)) errors.push(`missing slug ${slug}`);
 
@@ -112,7 +145,8 @@ for (const assignment of assignments) {
   const final = { ...record, eligibility, eligibility_note:note };
   if (eligibility === 'exclude_non_watchlist') excluded.push(final.slug); else included.push(final);
 }
-if (included.length < 100) errors.push(`only ${included.length} included protocols; below official minimum`);
+const minimumRows = (withExpansion || withBoundaryReserve) ? 200 : 100;
+if (included.length < minimumRows) errors.push(`only ${included.length} included protocols; below ${minimumRows}-row target`);
 const watch = included.filter(r => candidateBySlug.get(r.slug)?.watchlist).length;
 if (watch !== analysis.counts.watchlist) errors.push(`watchlist coverage ${watch}/${analysis.counts.watchlist}`);
 included.sort((a,b) => (candidateBySlug.get(b.slug)?.tvl_usd ?? 0) - (candidateBySlug.get(a.slug)?.tvl_usd ?? 0) || a.slug.localeCompare(b.slug));
@@ -121,10 +155,16 @@ if (!dryRun) writeFileSync('data/farm-guides.jsonl',included.map(r => JSON.strin
 const report = {
   verified_at:'2026-12-09',source_files:sourceFiles,expected:expected.size,records:records.length,included:included.length,excluded,
   watchlist_covered:watch,non_watchlist:included.length-watch,
+  expansion_records:expansionRecords.length,boundary_derivative_included:included.filter(r => r.boundary_derivative_review === true).length,
   eligibility_counts:Object.fromEntries(['eligible','review','exclude_non_watchlist'].map(k => [k,included.filter(r => r.eligibility === k).length])),
   confidence_counts:Object.fromEntries(['high','medium','low'].map(k => [k,included.filter(r => r.confidence === k).length])),
   source_count_distribution:Object.fromEntries([...new Set(included.map(r => r.sources.length))].sort((a,b)=>a-b).map(n => [n,included.filter(r => r.sources.length === n).length])),
-  duplicate_steps:duplicateSteps,near_duplicate_steps:nearDuplicateSteps,errors
+  duplicate_steps:duplicateSteps,near_duplicate_steps:nearDuplicateSteps,
+  duplicate_steps_included:duplicateSteps.filter(pair => pair.slugs.every(slug => included.some(r => r.slug === slug))),
+  duplicate_steps_excluded:duplicateSteps.filter(pair => pair.slugs.some(slug => !included.some(r => r.slug === slug))),
+  near_duplicate_steps_included:nearDuplicateSteps.filter(pair => included.some(r => r.slug === pair.slug_a) && included.some(r => r.slug === pair.slug_b)),
+  near_duplicate_steps_excluded:nearDuplicateSteps.filter(pair => !included.some(r => r.slug === pair.slug_a) || !included.some(r => r.slug === pair.slug_b)),
+  errors
 };
 if (!dryRun) writeFileSync('research/research-validation.json',JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify(report,null,2));

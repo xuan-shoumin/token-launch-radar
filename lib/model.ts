@@ -37,6 +37,7 @@ export interface Guide {
   eligibility: 'eligible' | 'review' | 'exclude_non_watchlist';
   eligibility_note: string;
   farm_action_verified: boolean;
+  boundary_derivative_review?: boolean;
   sources: Array<{ title: string; url: string; kind: 'official' | 'reliable_secondary'; supports: string; retrieved_at?: string; retrieval_status?: string }>;
   confidence: 'high' | 'medium' | 'low';
   verified_at: string;
@@ -63,7 +64,7 @@ export const MODEL_PARAMETERS: ModelParameters = {
   growth_cap_pct: 25,
   maturity_weight: 0.10,
   maturity_cap: 1.20,
-  prior_strength: 5,
+  prior_strength: 10,
 };
 
 export interface BoardRow {
@@ -105,6 +106,7 @@ export interface BoardRow {
     eligibility: Guide['eligibility'];
     eligibility_note: string;
     farm_action_verified: boolean;
+    boundary_derivative_review?: boolean;
     sources: Guide['sources'];
     confidence: Guide['confidence'];
     verified_at: string;
@@ -281,10 +283,6 @@ export function scoreProtocol(p: Protocol, asOf: string, benchmarks: { global:Be
   };
 }
 
-function observableEligible(p: Protocol): boolean {
-  return p.gecko_id === null && p.symbol === null && !BLOCKED_CATEGORIES.has(p.category ?? '') && !VERSION_SUFFIX.test(p.name) && !DERIVATIVE_WORD.test(p.name) && !EXCHANGE_PREFIX.test(p.name);
-}
-
 export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRow[]; radar:RadarData } {
   const guideBySlug = new Map(guides.map(g => [g.slug,g]));
   if (guideBySlug.size !== guides.length) throw new Error('research: duplicate guide slug');
@@ -298,8 +296,14 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
       selected.push(p);
       continue;
     }
-    if (!observableEligible(p)) continue;
+    if (p.gecko_id !== null || p.symbol !== null) continue;
     if (guide.eligibility === 'exclude_non_watchlist') continue;
+    if (EXCHANGE_PREFIX.test(p.name)) continue;
+    if (BLOCKED_CATEGORIES.has(p.category ?? '') && guide.boundary_derivative_review !== true) continue;
+    if (VERSION_SUFFIX.test(p.name) && guide.eligibility !== 'review') continue;
+    if (DERIVATIVE_WORD.test(p.name) && guide.eligibility !== 'review') continue;
+    // Reviewed parent/version/derivative-boundary cases remain visible, but hard category and
+    // exchange guards still apply unless the research layer explicitly flags a boundary review.
     selected.push(p);
   }
   const scored = selected.map(p => {
@@ -321,6 +325,7 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
         eligibility:guide.eligibility,
         eligibility_note:guide.eligibility_note,
         farm_action_verified:guide.farm_action_verified,
+        boundary_derivative_review:guide.boundary_derivative_review,
         sources:guide.sources,
         confidence:guide.confidence,
         verified_at:guide.verified_at,
@@ -338,7 +343,7 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
   const rankMovements: number[] = [];
   for (const growth_weight of [0,0.25,0.5]) {
     for (const maturity_weight of [0,0.10,0.20]) {
-      for (const prior_strength of [0,5,10]) {
+      for (const prior_strength of [5,10,20]) {
         const params = { ...MODEL_PARAMETERS, growth_weight, maturity_weight, prior_strength };
         const variant = selected.map(p => ({ p, value:scoreProtocol(p,snapshot.as_of,benchmarks,params).implied_value_usd }))
           .sort((a,b) => b.value-a.value || b.p.tvl_usd-a.p.tvl_usd || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
@@ -374,7 +379,7 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
       formula:'round(TVL × shrunk category median(market cap / TVL) × exp(0.25 × capped 7-day growth) × maturity factor)',
       parameters:MODEL_PARAMETERS,
       assumptions:[
-        'Token-bearing snapshot protocols provide the market-cap-to-TVL benchmarks; the global prior excludes CEX, bridge, liquid-staking/restaking, versioned and derivative-named products, and category medians are geometrically shrunk to it with prior strength 5.',
+        'Token-bearing snapshot protocols provide the market-cap-to-TVL benchmarks; the global prior excludes CEX, bridge, liquid-staking/restaking, versioned and derivative-named products, and category medians are geometrically shrunk to it with prior strength 10. Sensitivity tests prior strengths 5, 10 and 20.',
         'Seven-day growth is a modest momentum adjustment, capped at ±25% to prevent one week from dominating a structural valuation.',
         'Time since DefiLlama began tracking is a proxy for operating maturity, not proof of token-free duration; missing dates are neutral.',
         'Whole-dollar outputs are rounded only after all calculations; equal values are ordered by TVL then slug, with no artificial value perturbation.',

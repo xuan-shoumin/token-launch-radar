@@ -70,6 +70,8 @@
     if (state.coverage === 'watchlist' && !row.watchlist) return false;
     if (state.coverage === 'early' && row.watchlist) return false;
     if (state.coverage === 'review' && row.research.eligibility !== 'review') return false;
+    if (state.coverage === 'derivative' && row.research.boundary_derivative_review !== true) return false;
+    if (state.coverage === 'no-derivative' && row.research.boundary_derivative_review === true) return false;
     return true;
   }
 
@@ -86,6 +88,8 @@
   }
 
   function signalBadge(row) {
+    if (row.research.boundary_derivative_review) return '<span class="badge review">DERIVATIVE</span>';
+    if (row.research.farm_action_verified === false) return '<span class="badge review">NO FARM</span>';
     if (row.research.eligibility === 'review') return '<span class="badge review">REVIEW</span>';
     return row.watchlist ? '<span class="badge watch">WATCHLIST</span>' : '<span class="badge early">EARLY FIND</span>';
   }
@@ -112,7 +116,7 @@
     if (state.search) active.push(`search “${state.search}”`);
     if (state.category !== 'all') active.push(state.category);
     if (state.chain !== 'all') active.push(state.chain);
-    if (state.coverage !== 'all') active.push(state.coverage.replace('eligible','eligible only').replace('watchlist','watchlist only').replace('early','early finds only').replace('review','review flags'));
+    if (state.coverage !== 'all') active.push(state.coverage.replace('eligible','eligible only').replace('watchlist','watchlist only').replace('early','early finds only').replace('review','review flags').replace('no-derivative','hide derivative boundary').replace('derivative','derivative boundary'));
     $('#filter-summary').textContent = active.length ? 'ACTIVE / ' + active.join(' · ') : 'ACTIVE / full researched board';
     renderCompareTray();
   }
@@ -164,9 +168,19 @@
     const recomputeNote = recomputed === row.implied_value_usd ? 'Client recomputation matches board.json.' : `Client recomputation differs (${usd(recomputed)}); data would be stale.`;
     const incentive = ({confirmed_points:'Confirmed points',confirmed_rewards:'Confirmed rewards or yield',no_public_incentive_found:'No public incentive found',unclear:'Unclear'})[row.research.incentive_status] ?? row.research.incentive_status;
     const noVerifiedFarm = row.research.farm_action_verified === false;
+    const derivativeReview = row.research.boundary_derivative_review === true;
+    const derivativeRelated = derivativeReview || /derivative|wrapped|staked|staking/i.test(`${row.research.purpose} ${row.research.eligibility_note} ${row.research.products.join(' ')}`);
+    const accessLimited = /restricted|geoblock|whitelist|allowlist|permissioned|institutional|professional|KYC|AML|jurisdiction|retail/i.test(`${row.research.eligibility_note} ${row.research.cost_time} ${row.research.risks.join(' ')}`);
     let panel = '';
     if (state.tab === 'farm') {
-      panel = `<h3>${noVerifiedFarm ? 'No verified public farm — review required' : `How to farm ${esc(row.name)}`}</h3>${noVerifiedFarm ? '<div class="callout warn"><strong>Do not fund from this record alone.</strong> Official sources confirm the entity or product, but no public farm action and supported chain were verified. The steps below are a verification checklist, not a confirmed deposit route.</div>' : ''}<p>${esc(row.research.purpose)}</p><p>Evidence: ${row.research.sources.length} sources · ${esc(row.research.confidence)} confidence · verified ${esc(row.research.verified_at)}</p><ol class="step-list">${row.farm_steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol><div class="callout"><strong>Cost & time:</strong> ${esc(row.research.cost_time)}</div><div class="callout warn"><strong>Incentive status:</strong> ${esc(incentive)}. ${esc(row.research.incentive_note)}</div>`;
+      const heading = derivativeReview ? 'Derivative review — not a pre-token candidate' : noVerifiedFarm ? 'No verified public farm — review required' : derivativeRelated ? 'Derivative-related review' : `How to farm ${esc(row.name)}`;
+      const warnings = [];
+      if (derivativeReview) warnings.push('<div class="callout warn"><strong>Derivative category boundary.</strong> This record is retained for breadth and transparency, not as a pre-token launch candidate. Any interaction is with an existing staking/derivative product.</div>');
+      else if (derivativeRelated) warnings.push('<div class="callout warn"><strong>Derivative-related product.</strong> This record involves an existing staking, wrapped or otherwise derivative product; review the eligibility note before treating it as a launch candidate.</div>');
+      if (noVerifiedFarm) warnings.push('<div class="callout warn"><strong>Do not fund from this record alone.</strong> Official sources confirm the entity or product, but no generally accessible public farm route was verified. The steps below are a verification checklist, not a confirmed deposit route.</div>');
+      const warning = warnings.join('');
+      const accessWarning = accessLimited ? '<div class="callout warn"><strong>Access may be restricted.</strong> Official materials mention jurisdictional, professional-investor, KYC/AML, whitelist or regional limitations. Confirm eligibility before funding.</div>' : '';
+      panel = `<h3>${heading}</h3>${warning}${accessWarning}<p>${esc(row.research.purpose)}</p><p>Evidence: ${row.research.sources.length} sources · ${esc(row.research.confidence)} confidence · verified ${esc(row.research.verified_at)}</p><ol class="step-list">${row.farm_steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol><div class="callout"><strong>Cost & time:</strong> ${esc(row.research.cost_time)}</div><div class="callout warn"><strong>Incentive status:</strong> ${esc(incentive)}. ${esc(row.research.incentive_note)}</div>`;
     } else if (state.tab === 'value') {
       panel = `<h3>Implied value decomposition</h3><div class="formula">TVL × benchmark multiple × momentum × maturity<br>= ${usd(m.tvl_component_usd)} × ${m.growth_factor.toFixed(3)} × ${m.maturity_factor.toFixed(3)}<br><b>≈ ${usd(row.implied_value_usd)}</b></div><div class="driver"><span>Benchmark category</span><b>${esc(m.benchmark_category)}</b></div><div class="driver"><span>Comparable protocols</span><b>${m.benchmark_n}</b></div><div class="driver"><span>Shrunk median multiple</span><b>${m.benchmark_multiple.toFixed(3)}×</b></div><div class="driver"><span>TVL component</span><b>${usd(m.tvl_component_usd)}</b></div><div class="driver"><span>7-day momentum adjustment</span><b>${m.growth_delta_usd >= 0 ? '+' : ''}${usd(m.growth_delta_usd)}</b></div><div class="driver"><span>Maturity adjustment</span><b>${m.maturity_delta_usd >= 0 ? '+' : ''}${usd(m.maturity_delta_usd)}</b></div><div class="driver"><span>Model range</span><b>${usd(m.low_value_usd)} – ${usd(m.high_value_usd)}</b></div><div class="callout"><strong>Why this rank:</strong> ${esc(m.rationale)}</div><div class="callout"><strong>Code/data check:</strong> ${esc(recomputeNote)}</div><div class="callout warn">This is an implied token market value if the sealed record persisted. It is not a prediction that a token will launch, a token price, an airdrop probability, or an expected return.</div>`;
     } else {

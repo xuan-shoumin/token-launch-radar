@@ -76,7 +76,8 @@ try {
   await sleep(300);
 
   const initial = await evaluate(`({rows:document.querySelectorAll('#board-body tr').length,visibleRows:[...document.querySelectorAll('#board-body tr')].filter(tr=>{const r=tr.getBoundingClientRect();return r.top<window.innerHeight&&r.bottom>0}).length,title:document.title,stats:document.querySelectorAll('.stat').length,first:document.querySelector('#board-body tr .protocol-name')?.textContent})`);
-  if (initial.rows < 100 || initial.stats !== 4 || initial.visibleRows < 3) throw new Error(`initial render failed ${JSON.stringify(initial)}`);
+  const minimumRows = Number(process.env.TOKEN_RADAR_MIN_ROWS ?? 100);
+  if (initial.rows < minimumRows || initial.stats !== 4 || initial.visibleRows < 3) throw new Error(`initial render failed ${JSON.stringify(initial)}`);
 
   await evaluate(`document.querySelector('#search').value='onre';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))`);
   await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
@@ -95,7 +96,7 @@ try {
   if (!eligibleOk) throw new Error('eligible-only filter failed');
 
   await evaluate(`document.querySelector('#reset').click();document.querySelector('#sort').value='tvl';document.querySelector('#sort').dispatchEvent(new Event('change',{bubbles:true}))`);
-  const sortOk = await evaluate(`document.querySelector('#board-body tr .protocol-name')?.textContent === 'Steakhouse Financial'`);
+  const sortOk = await evaluate(`document.querySelector('#board-body tr .protocol-name')?.textContent === 'Sentora Curator'`);
   if (!sortOk) throw new Error('TVL sort failed');
   await evaluate(`document.querySelector('#sort').value='rank';document.querySelector('#sort').dispatchEvent(new Event('change',{bubbles:true}));window.scrollTo(0,0)`);
   await sleep(150);
@@ -125,6 +126,48 @@ try {
   }
   if (!noFarmOk) throw new Error('no-verified-farm warning missing');
 
+  const boundarySlug = await evaluate(`window.TOKEN_RADAR.rows.find(r => r.research.boundary_derivative_review === true)?.slug`);
+  let boundaryOk = true;
+  if (boundarySlug) {
+    await evaluate(`document.querySelector('#search').value=${JSON.stringify(boundarySlug)};document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+    await evaluate(`document.querySelector('#board-body tr [data-action="detail"]').click()`);
+    await waitFor(`!document.querySelector('#detail-backdrop').hidden`);
+    boundaryOk = await evaluate(`document.querySelector('.tab-panel').textContent.includes('Derivative category boundary') && document.querySelector('.tab-panel').textContent.includes('not a pre-token candidate')`);
+    await evaluate(`document.querySelector('[data-action="close-detail"]').click();document.querySelector('#coverage-filter').value='derivative';document.querySelector('#coverage-filter').dispatchEvent(new Event('change',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+    boundaryOk = boundaryOk && await evaluate(`[...document.querySelectorAll('#board-body tr')].every(tr => tr.textContent.includes('DERIVATIVE'))`);
+    await evaluate(`document.querySelector('#reset').click();document.querySelector('#coverage-filter').value='no-derivative';document.querySelector('#coverage-filter').dispatchEvent(new Event('change',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+    boundaryOk = boundaryOk && await evaluate(`[...document.querySelectorAll('#board-body tr')].every(tr => !tr.textContent.includes('DERIVATIVE'))`);
+    await evaluate(`document.querySelector('#reset').click()`);
+  }
+  if (!boundaryOk) throw new Error('derivative-boundary warning missing');
+
+  const accessSlug = await evaluate(`window.TOKEN_RADAR.rows.find(r => /restricted|geoblock|whitelist|allowlist|permissioned|institutional|professional|KYC|AML|jurisdiction|retail/i.test(r.research.eligibility_note + ' ' + r.research.cost_time + ' ' + r.research.risks.join(' ')))?.slug`);
+  let accessOk = true;
+  if (accessSlug) {
+    await evaluate(`document.querySelector('#search').value=${JSON.stringify(accessSlug)};document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+    await evaluate(`document.querySelector('#board-body tr [data-action="detail"]').click()`);
+    await waitFor(`!document.querySelector('#detail-backdrop').hidden`);
+    accessOk = await evaluate(`document.querySelector('.tab-panel').textContent.includes('Access may be restricted')`);
+    await evaluate(`document.querySelector('[data-action="close-detail"]').click();document.querySelector('#reset').click()`);
+  }
+  if (!accessOk) throw new Error('access-limited warning missing');
+
+  const relatedSlug = await evaluate(`window.TOKEN_RADAR.rows.find(r => r.research.boundary_derivative_review !== true && /derivative|wrapped|staked|staking/i.test(r.research.purpose + ' ' + r.research.eligibility_note + ' ' + r.research.products.join(' ')))?.slug`);
+  let relatedOk = true;
+  if (relatedSlug) {
+    await evaluate(`document.querySelector('#search').value=${JSON.stringify(relatedSlug)};document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+    await evaluate(`document.querySelector('#board-body tr [data-action="detail"]').click()`);
+    await waitFor(`!document.querySelector('#detail-backdrop').hidden`);
+    relatedOk = await evaluate(`document.querySelector('.tab-panel').textContent.includes('Derivative-related product')`);
+    await evaluate(`document.querySelector('[data-action="close-detail"]').click();document.querySelector('#reset').click()`);
+  }
+  if (!relatedOk) throw new Error('derivative-related warning missing');
+
   await evaluate(`document.querySelectorAll('#board-body tr [data-action="compare"]')[0].click();document.querySelectorAll('#board-body tr [data-action="compare"]')[1].click();document.querySelector('#compare-run').click()`);
   await waitFor(`!document.querySelector('#compare-backdrop').hidden && document.querySelectorAll('.compare-card').length === 2`);
   const compareOk = await evaluate(`document.querySelectorAll('.compare-card').length === 2`);
@@ -149,7 +192,7 @@ try {
   const exceptions = events.filter(e => e.method === 'Runtime.exceptionThrown');
   const consoleErrors = events.filter(e => e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error');
   const network = events.filter(e => e.method === 'Network.requestWillBeSent' && /^https?:/i.test(e.params.request.url));
-  const result = { initial, searchOk, filterOk, eligibleOk, sortOk, detailOk, valueOk, noFarmOk, compareOk, methodOk, escapeOk, mobileOk, exceptions, consoleErrors, networkRequests:network.map(e => e.params.request.url), screenshots:{board:boardShot,detail:detailShot,filtered:filteredShot} };
+  const result = { initial, searchOk, filterOk, eligibleOk, sortOk, detailOk, valueOk, noFarmOk, boundaryOk, accessOk, relatedOk, compareOk, methodOk, escapeOk, mobileOk, exceptions, consoleErrors, networkRequests:network.map(e => e.params.request.url), screenshots:{board:boardShot,detail:detailShot,filtered:filteredShot} };
   mkdirSync('artifacts',{recursive:true});
   writeFileSync('artifacts/browser-test.json',JSON.stringify(result,null,2)+'\n');
   console.log(JSON.stringify(result,null,2));

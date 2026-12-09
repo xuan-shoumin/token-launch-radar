@@ -24,7 +24,7 @@ The program uses only the Node standard library. It writes `board.json`, `data.j
 
 - Full 758-protocol snapshot scan with explicit token-bearing exclusion.
 - Complete official watchlist coverage plus researched non-watchlist protocols.
-- Search, category/chain/coverage filters, eligible-only and review-flag views, sorting, detail dossiers, and three-way comparison.
+- Search, category/chain/coverage filters, eligible-only, review-flag and derivative-boundary views, sorting, detail dossiers, and three-way comparison.
 - Snapshot-derived valuation with category benchmarks, capped momentum, maturity adjustment, ranges, and sensitivity evidence.
 - Farm plans with concrete actions, cost/time context, incentive status, risks, and source URLs.
 - No CDN, remote font, remote image, API call, wallet connection, or transaction.
@@ -48,7 +48,7 @@ implied value = TVL
   × operating-maturity factor
 ```
 
-Category medians are geometrically shrunk toward the standalone-protocol global median with prior strength 5; the global prior excludes CEX, bridge, liquid-staking/restaking, versioned and derivative-named products. Seven-day growth is capped at ±25%. Time since DefiLlama began tracking is a maturity proxy with a 10% log-age coefficient and a 1.20× cap; missing dates are neutral. Outputs are rounded to whole dollars only at the end. Ties are ordered by TVL and then slug, without artificial value perturbations.
+Category medians are geometrically shrunk toward the standalone-protocol global median with prior strength 10; the global prior excludes CEX, bridge, liquid-staking/restaking, versioned and derivative-named products. Sensitivity tests prior strengths 5, 10 and 20. Seven-day growth is capped at ±25%. Time since DefiLlama began tracking is a maturity proxy with a 10% log-age coefficient and a 1.20× cap; missing dates are neutral. Outputs are rounded to whole dollars only at the end. Ties are ordered by TVL and then slug, without artificial value perturbations.
 
 The displayed range combines shrunk category/global quartiles with one-sided momentum. It is not a statistical confidence interval.
 
@@ -57,6 +57,7 @@ The displayed range combines shrunk category/global quartiles with one-sided mom
 - Monetary scores are name-independent and computed only from snapshot fields.
 - Research can exclude an unreviewed non-watchlist candidate or supply farm actions, but cannot override a value.
 - “No token recorded” is deliberately not phrased as “no token exists.”
+- Parent-associated and versioned records are review-only unless independence is evidenced; staking/restaked-BTC boundary records are never eligible and carry a derivative warning.
 - Raw research and local test artifacts stay outside the submitted source tree.
 - The dashboard source is kept below the organizer's 65,536-byte dossier text cap.
 

@@ -12,6 +12,7 @@ Each line is a JSON object with:
 - `risks`: material product and market risks.
 - `eligibility`, `eligibility_note`: eligible, review, or excluded non-watchlist status.
 - `farm_action_verified`: false when the record is a verification checklist rather than a confirmed public farm route.
+- `boundary_derivative_review`: true for explicitly retained staking/restaked-BTC boundary records; these can never be eligible and display a derivative warning.
 - `sources`: official or reliable secondary URLs with what each supports.
 - `confidence`, `verified_at`: research confidence and verification date.
 

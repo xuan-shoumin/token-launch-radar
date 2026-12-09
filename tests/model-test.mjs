@@ -34,13 +34,35 @@ assert.equal(first.radar.sensitivity.cases,27);
 assert.ok(first.radar.sensitivity.top_value_usd[0] <= first.radar.sensitivity.top_value_usd[1]);
 assert.equal(first.radar.tokenized_comparables.length,20);
 assert.ok(first.radar.tokenized_comparables.every(p => !first.board.some(r => r.slug === p.slug)));
-assert.ok(first.board.length >= 100);
+const minimumRows = Number(process.env.TOKEN_RADAR_MIN_ROWS ?? 100);
+assert.ok(first.board.length >= minimumRows);
 assert.ok(first.radar.counts.non_watchlist_rows >= 60);
+assert.ok(first.board.every(r => r.research.boundary_derivative_review !== true || r.research.eligibility === 'review'));
+const blockedCategories = new Set(['Bridge','Canonical Bridge','CEX','Liquid Staking','Liquid Restaking','Restaked BTC']);
+assert.ok(first.board.every(r => !blockedCategories.has(r.category ?? '') || (r.research.boundary_derivative_review === true && r.research.eligibility === 'review')));
+const versionSuffix = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+assert.ok(first.board.every(r => !versionSuffix.test(r.name) || r.research.eligibility === 'review'));
+const compact = value => {
+  const n = Number(value);
+  if (n >= 1e12) return '$' + (n/1e12).toFixed(2) + 'T';
+  if (n >= 1e9) return '$' + (n/1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return '$' + (n/1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return '$' + (n/1e3).toFixed(0) + 'K';
+  return '$' + n.toFixed(0);
+};
+const staticCard = readFileSync('dashboard/index.html','utf8');
+assert.ok(staticCard.includes(`Standalone token-bearing calibration set: ${first.radar.global_benchmark.n} protocols; median market-cap/TVL ${first.radar.global_benchmark.median_multiple.toFixed(3)}×; interquartile range ${first.radar.global_benchmark.p25_multiple.toFixed(3)}×–${first.radar.global_benchmark.p75_multiple.toFixed(3)}×.`));
+assert.ok(staticCard.includes(`shrunk to this prior with strength ${first.radar.methodology.parameters.prior_strength}.`));
+assert.ok(staticCard.includes(`${compact(first.radar.sensitivity.top_value_usd[0])} – ${compact(first.radar.sensitivity.top_value_usd[1])}`));
+assert.ok(staticCard.includes(`${compact(first.radar.sensitivity.median_value_usd[0])} – ${compact(first.radar.sensitivity.median_value_usd[1])}`));
+assert.ok(staticCard.includes(`${first.radar.sensitivity.max_mean_absolute_rank_movement.toFixed(1)} places`));
+const top = first.board[0];
+assert.ok(staticCard.includes(`${top.model.benchmark_category} n=${top.model.benchmark_n} · ${top.model.benchmark_multiple.toFixed(3)}× · ${top.model.confidence} confidence`));
 
 const sensitivity = [];
 for (const growth_weight of [0,0.25,0.5]) {
   for (const maturity_weight of [0,0.10,0.20]) {
-    for (const prior_strength of [0,5,10]) {
+    for (const prior_strength of [5,10,20]) {
       const params = { ...MODEL_PARAMETERS, growth_weight, maturity_weight, prior_strength };
       const scored = selected.map(p => ({ slug:p.slug, value:scoreProtocol(p,snapshot.as_of,benchmarks,params).implied_value_usd })).sort((a,b)=>b.value-a.value || a.slug.localeCompare(b.slug));
       const baseRank = new Map(first.board.map(r => [r.slug,r.rank]));
@@ -57,7 +79,7 @@ const report = {
   category_benchmark_count:benchmarks.categories.size,
   top_20:first.board.slice(0,20).map(r => ({rank:r.rank,slug:r.slug,implied_value_usd:r.implied_value_usd,tvl_usd:r.tvl_usd,benchmark_n:r.model.benchmark_n,confidence:r.model.confidence})),
   sensitivity,
-  checks:['independent formula recomputation','range ordering','name independence','missing-value neutrality','growth cap','deep determinism','board gate invariants','watchlist coverage','minimum non-watchlist coverage']
+  checks:['independent formula recomputation','range ordering','name independence','missing-value neutrality','growth cap','deep determinism','board gate invariants','watchlist coverage','minimum non-watchlist coverage','blocked-category boundary invariant','version review invariant','static model card freshness']
 };
 writeFileSync('research/model-report.json',JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify({status:'PASS',checks:report.checks,counts:report.counts,top:report.top_20.slice(0,5),sensitivity_cases:sensitivity.length},null,2));
