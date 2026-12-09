@@ -27,7 +27,7 @@
       <section id="board-view" class="view">
         <div class="hero">
           <div class="hero-copy">
-            <p class="eyebrow">PRE-TOKEN PROTOCOL INTELLIGENCE</p>
+            <p class="eyebrow">NO-TOKEN-RECORDED PROTOCOL INTELLIGENCE</p>
             <h1>Find the next launch<br><span>before the crowd.</span></h1>
             <p class="hero-sub">A transparent implied-value radar over every protocol in the sealed DefiLlama snapshot. Research-backed farm plans, explicit uncertainty, zero network dependencies.</p>
           </div>
@@ -45,6 +45,7 @@
             <div>
               <p class="eyebrow">RANKED OPPORTUNITY SET</p>
               <h2 id="board-title">Launch board <span id="result-count"></span></h2>
+              <p class="board-note">Watchlist coverage is mandatory; amber flags mark current-token, derivative, access or research concerns.</p>
             </div>
             <div class="legend"><span><i class="dot watch"></i>Watchlist</span><span><i class="dot early"></i>Early find</span><span><i class="dot review"></i>Review flag</span></div>
           </div>
@@ -53,7 +54,7 @@
             <label class="search-field"><span>Search</span><input id="search" type="search" placeholder="Protocol, category, chain…" autocomplete="off"></label>
             <label><span>Category</span><select id="category-filter"></select></label>
             <label><span>Chain</span><select id="chain-filter"></select></label>
-            <label><span>Coverage</span><select id="coverage-filter"><option value="all">All protocols</option><option value="watchlist">Watchlist only</option><option value="early">Early finds only</option><option value="review">Review flags</option></select></label>
+            <label><span>Coverage</span><select id="coverage-filter"><option value="all">All protocols</option><option value="eligible">Eligible only</option><option value="watchlist">Watchlist only</option><option value="early">Early finds only</option><option value="review">Review flags</option></select></label>
             <label><span>Sort</span><select id="sort"><option value="rank">Implied value</option><option value="tvl">TVL</option><option value="growth">7-day momentum</option><option value="age">Operating age</option><option value="name">Name</option></select></label>
             <button id="reset" class="reset-button" title="Clear all filters">Reset</button>
           </div>
@@ -76,6 +77,17 @@
           <h1>Value, explained.</h1>
           <p>The score is a reproducible function of the sealed snapshot. Research changes eligibility and farm actions — never the monetary score.</p>
         </div>
+        <section class="method-card wide static-model">
+          <p class="eyebrow">JUDGED SOURCE / STATIC MODEL CARD</p>
+          <h2>Model basis at a glance</h2>
+          <p>Sealed snapshot 2026-11-14. Standalone token-bearing calibration set: 92 protocols; median market-cap/TVL 0.229×; interquartile range 0.051×–1.031×. Category medians are geometrically shrunk to this prior with strength 5.</p>
+          <div class="formula">round(TVL × shrunk category median(mcap/TVL) × exp(0.25 × clamp(7D growth, ±25%)) × min(1.20, exp(0.10 × ln(1 + tracking years))))</div>
+          <div class="driver"><span>27-case sensitivity: top value</span><b>$788.3M – $9.83B</b></div>
+          <div class="driver"><span>27-case sensitivity: median value</span><b>$6.02M – $16.18M</b></div>
+          <div class="driver"><span>Maximum mean absolute rank movement</span><b>16.1 places</b></div>
+          <div class="driver"><span>Rank 1 dependency</span><b>Risk Curators n=1 · 0.351× · low confidence</b></div>
+          <div class="callout warn"><strong>Screening order, not precise valuation.</strong> Rank 1 rests on one category comparable and a $302.2M–$3.71B benchmark range. The model has no revenue, FDV, supply, user or airdrop-probability data.</div>
+        </section>
         <div class="method-grid" id="method-content"></div>
       </section>
     </main>

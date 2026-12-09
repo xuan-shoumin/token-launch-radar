@@ -2,16 +2,39 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const analysis = JSON.parse(readFileSync('research/snapshot-analysis.json','utf8'));
 const candidateBySlug = new Map(analysis.candidates.map(p => [p.slug,p]));
-const assignments = ['a','b','c'].flatMap(letter => JSON.parse(readFileSync(`research/assignments/batch-${letter}.json`,'utf8')));
+const batches = process.argv.includes('--with-reserve') ? ['a','b','c','reserve'] : ['a','b','c'];
+const assignments = batches.flatMap(letter => JSON.parse(readFileSync(`research/assignments/batch-${letter}.json`,'utf8')));
 const expected = new Set(assignments.map(p => p.slug));
 const records = [];
 const sourceFiles = [];
-for (const letter of ['a','b','c']) {
+for (const letter of batches) {
   const finalPath = `research/evidence/batch-${letter}.json`;
   const paths = existsSync(finalPath) ? [finalPath] : [1,2,3,4].map(i => `research/evidence/batch-${letter}-part${i}.json`).filter(existsSync);
   for (const path of paths) {
     sourceFiles.push(path);
     records.push(...JSON.parse(readFileSync(path,'utf8')));
+  }
+}
+for (const recheckPath of ['research/evidence/batch-a-fixes.json','research/evidence/batch-b-fixes.json','research/evidence/batch-c-fixes.json','research/evidence/batch-b-recheck.json','research/evidence/batch-eligibility-recheck.json','research/evidence/batch-reserve-fixes.json','research/evidence/batch-final-eligibility-fixes.json','research/evidence/batch-top-cost-fixes.json']) {
+  if (!existsSync(recheckPath)) continue;
+  const rechecks = JSON.parse(readFileSync(recheckPath,'utf8'));
+  const replaced = new Set(rechecks.map(r => r.slug));
+  for (let i=records.length-1;i>=0;i--) if (replaced.has(records[i].slug)) records.splice(i,1);
+  records.push(...rechecks);
+  sourceFiles.push(recheckPath);
+}
+const noVerifiedFarmSlugs = new Set(['lightning-network','noble','shift-defi','tau-labs','goose','mev-capital','d2-finance','defa-by-invoicemate','veda','opentrade','damm-capital']);
+for (const record of records) {
+  record.farm_action_verified ??= !(record.eligibility === 'review' && ((record.chains_verified?.length ?? 0) === 0 || noVerifiedFarmSlugs.has(record.slug)));
+  for (const source of record.sources ?? []) {
+    source.retrieved_at ??= '2026-12-09';
+    source.retrieval_status ??= 'researcher_reported';
+    try {
+      if (new URL(source.url).hostname === 'r.jina.ai') {
+        source.kind = 'reliable_secondary';
+        source.retrieval_status = 'text_mirror_researcher_reported';
+      }
+    } catch {}
   }
 }
 const errors = [];
@@ -45,6 +68,26 @@ for (const record of bySlug.values()) {
   }
 }
 const duplicateSteps = [...stepOwners.entries()].filter(([,owners]) => owners.size > 1).map(([step,owners]) => ({step,slugs:[...owners].sort()}));
+const shingles = text => {
+  const words = normalizedStep(text).split(' ').filter(Boolean);
+  const set = new Set();
+  for (let i=0;i+2<words.length;i++) set.add(`${words[i]} ${words[i+1]} ${words[i+2]}`);
+  return set;
+};
+const stepEntries = [];
+for (const record of bySlug.values()) for (const step of record.farm_steps ?? []) stepEntries.push({slug:record.slug,step,set:shingles(step)});
+const nearDuplicateSteps = [];
+for (let i=0;i<stepEntries.length;i++) {
+  for (let j=i+1;j<stepEntries.length;j++) {
+    const a = stepEntries[i], b = stepEntries[j];
+    if (a.slug === b.slug || a.set.size === 0 || b.set.size === 0) continue;
+    let intersection = 0;
+    for (const value of a.set) if (b.set.has(value)) intersection++;
+    const union = a.set.size + b.set.size - intersection;
+    const score = intersection / union;
+    if (score >= 0.72) nearDuplicateSteps.push({slug_a:a.slug,slug_b:b.slug,similarity:Number(score.toFixed(3)),step_a:a.step,step_b:b.step});
+  }
+}
 
 const included = [];
 const excluded = [];
@@ -58,6 +101,10 @@ for (const assignment of assignments) {
     eligibility = 'review';
     note = `Official watchlist requires coverage. ${note}`;
   }
+  if (assignment.watchlist && candidate?.external_current_token_recorded && eligibility !== 'review') {
+    eligibility = 'review';
+    note = `Current public DefiLlama metadata records a token although the sealed snapshot does not; official watchlist coverage is retained. ${note}`;
+  }
   if (!assignment.watchlist && candidate?.external_current_token_recorded) {
     eligibility = 'exclude_non_watchlist';
     note = `Current public DefiLlama metadata records a token although the sealed snapshot does not. ${note}`;
@@ -69,15 +116,16 @@ if (included.length < 100) errors.push(`only ${included.length} included protoco
 const watch = included.filter(r => candidateBySlug.get(r.slug)?.watchlist).length;
 if (watch !== analysis.counts.watchlist) errors.push(`watchlist coverage ${watch}/${analysis.counts.watchlist}`);
 included.sort((a,b) => (candidateBySlug.get(b.slug)?.tvl_usd ?? 0) - (candidateBySlug.get(a.slug)?.tvl_usd ?? 0) || a.slug.localeCompare(b.slug));
-writeFileSync('data/farm-guides.jsonl',included.map(r => JSON.stringify(r)).join('\n')+'\n');
+const dryRun = process.argv.includes('--dry-run');
+if (!dryRun) writeFileSync('data/farm-guides.jsonl',included.map(r => JSON.stringify(r)).join('\n')+'\n');
 const report = {
   verified_at:'2026-12-09',source_files:sourceFiles,expected:expected.size,records:records.length,included:included.length,excluded,
   watchlist_covered:watch,non_watchlist:included.length-watch,
   eligibility_counts:Object.fromEntries(['eligible','review','exclude_non_watchlist'].map(k => [k,included.filter(r => r.eligibility === k).length])),
   confidence_counts:Object.fromEntries(['high','medium','low'].map(k => [k,included.filter(r => r.confidence === k).length])),
   source_count_distribution:Object.fromEntries([...new Set(included.map(r => r.sources.length))].sort((a,b)=>a-b).map(n => [n,included.filter(r => r.sources.length === n).length])),
-  duplicate_steps:duplicateSteps,errors
+  duplicate_steps:duplicateSteps,near_duplicate_steps:nearDuplicateSteps,errors
 };
-writeFileSync('research/research-validation.json',JSON.stringify(report,null,2)+'\n');
+if (!dryRun) writeFileSync('research/research-validation.json',JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify(report,null,2));
 if (errors.length) process.exitCode = 1;

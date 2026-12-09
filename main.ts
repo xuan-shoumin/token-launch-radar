@@ -62,8 +62,8 @@ if (!existsSync(inputFile)) {
   process.exit(2);
 }
 const out = resolve(arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output'));
-const protectedDirs = ['data','dashboard','screenshots','vendor','lib'].map(dir => resolve(ROOT,dir));
-if (out === resolve(sep) || out === ROOT || protectedDirs.some(dir => out === dir || out.startsWith(`${dir}${sep}`))) {
+const protectedDirs = ['data','dashboard','screenshots','vendor','lib','official','research','scripts','tests','.git'].map(dir => resolve(ROOT,dir));
+if (out === resolve(sep) || out === ROOT || ROOT.startsWith(`${out}${sep}`) || protectedDirs.some(dir => out === dir || out.startsWith(`${dir}${sep}`))) {
   process.stderr.write(`token radar: refusing unsafe output directory ${out}\n`);
   process.exit(2);
 }
@@ -77,8 +77,9 @@ if (issue !== null) {
   process.exit(1);
 }
 
-rmSync(out, { recursive: true, force: true });
+// /output is a root-owned mount point in the grader: remove only its children, never the root.
 mkdirSync(out, { recursive: true });
+for (const entry of readdirSync(out)) rmSync(join(out, entry), { recursive: true, force: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board }, null, 2)}\n`);
 writeFileSync(join(out, 'data.js'), dataScript(radar));
 const dashboardFiles = copyTree(join(ROOT, 'dashboard'), join(out, 'dashboard'));

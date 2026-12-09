@@ -36,7 +36,8 @@ export interface Guide {
   risks: string[];
   eligibility: 'eligible' | 'review' | 'exclude_non_watchlist';
   eligibility_note: string;
-  sources: Array<{ title: string; url: string; kind: 'official' | 'reliable_secondary'; supports: string }>;
+  farm_action_verified: boolean;
+  sources: Array<{ title: string; url: string; kind: 'official' | 'reliable_secondary'; supports: string; retrieved_at?: string; retrieval_status?: string }>;
   confidence: 'high' | 'medium' | 'low';
   verified_at: string;
 }
@@ -96,12 +97,14 @@ export interface BoardRow {
   research: {
     purpose: string;
     products: string[];
+    chains_verified: string[];
     cost_time: string;
     incentive_status: Guide['incentive_status'];
     incentive_note: string;
     risks: string[];
     eligibility: Guide['eligibility'];
     eligibility_note: string;
+    farm_action_verified: boolean;
     sources: Guide['sources'];
     confidence: Guide['confidence'];
     verified_at: string;
@@ -133,6 +136,13 @@ export interface RadarData {
   };
   benchmarks: Benchmark[];
   global_benchmark: Benchmark;
+  sensitivity: {
+    cases: number;
+    top_value_usd: [number,number];
+    median_value_usd: [number,number];
+    max_mean_absolute_rank_movement: number;
+  };
+  tokenized_comparables: Array<{slug:string;name:string;category:string|null;tvl_usd:number;mcap_usd:number;change_7d:number|null}>;
   rows: BoardRow[];
 }
 
@@ -184,20 +194,24 @@ function benchmarkFromLogs(category: string, logs: number[]): Benchmark {
   };
 }
 
+function benchmarkUniverseEligible(p: Protocol): boolean {
+  return !BLOCKED_CATEGORIES.has(p.category ?? '') && !VERSION_SUFFIX.test(p.name) && !DERIVATIVE_WORD.test(p.name) && !EXCHANGE_PREFIX.test(p.name);
+}
+
 export function estimateBenchmarks(protocols: Protocol[]): { global: Benchmark; categories: Map<string,Benchmark> } {
   const globalLogs: number[] = [];
   const categoryLogs = new Map<string,number[]>();
   for (const p of protocols) {
     if (p.mcap_usd === null || p.mcap_usd <= 0 || p.tvl_usd <= 0) continue;
     const logRatio = Math.log(p.mcap_usd / p.tvl_usd);
-    globalLogs.push(logRatio);
+    if (benchmarkUniverseEligible(p)) globalLogs.push(logRatio);
     const key = p.category ?? 'Uncategorized';
     const group = categoryLogs.get(key) ?? [];
     group.push(logRatio);
     categoryLogs.set(key, group);
   }
   return {
-    global: benchmarkFromLogs('All token-bearing protocols', globalLogs),
+    global: benchmarkFromLogs('Standalone token-bearing protocols', globalLogs),
     categories: new Map([...categoryLogs.entries()].map(([category,logs]) => [category,benchmarkFromLogs(category,logs)])),
   };
 }
@@ -272,7 +286,6 @@ function observableEligible(p: Protocol): boolean {
 }
 
 export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRow[]; radar:RadarData } {
-  const bySlug = new Map(snapshot.protocols.map(p => [p.slug,p]));
   const guideBySlug = new Map(guides.map(g => [g.slug,g]));
   if (guideBySlug.size !== guides.length) throw new Error('research: duplicate guide slug');
   for (const slug of snapshot.watchlist) if (!guideBySlug.has(slug)) throw new Error(`research: watchlist protocol ${slug} has no reviewed guide`);
@@ -300,12 +313,14 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
       research:{
         purpose:guide.purpose,
         products:guide.products,
+        chains_verified:guide.chains_verified,
         cost_time:guide.cost_time,
         incentive_status:guide.incentive_status,
         incentive_note:guide.incentive_note,
         risks:guide.risks,
         eligibility:guide.eligibility,
         eligibility_note:guide.eligibility_note,
+        farm_action_verified:guide.farm_action_verified,
         sources:guide.sources,
         confidence:guide.confidence,
         verified_at:guide.verified_at,
@@ -317,6 +332,28 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
   scored.forEach((row,i) => { row.rank = i+1; });
   const board = scored;
   const watchlistCovered = board.filter(r => r.watchlist).length;
+  const baseRanks = new Map(board.map(row => [row.slug,row.rank]));
+  const topValues: number[] = [];
+  const medianValues: number[] = [];
+  const rankMovements: number[] = [];
+  for (const growth_weight of [0,0.25,0.5]) {
+    for (const maturity_weight of [0,0.10,0.20]) {
+      for (const prior_strength of [0,5,10]) {
+        const params = { ...MODEL_PARAMETERS, growth_weight, maturity_weight, prior_strength };
+        const variant = selected.map(p => ({ p, value:scoreProtocol(p,snapshot.as_of,benchmarks,params).implied_value_usd }))
+          .sort((a,b) => b.value-a.value || b.p.tvl_usd-a.p.tvl_usd || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
+        const values = variant.map(v => v.value).sort((a,b) => a-b);
+        topValues.push(values[values.length-1]!);
+        medianValues.push(values[Math.floor(values.length/2)]!);
+        rankMovements.push(variant.reduce((sum,row,i) => sum + Math.abs((i+1) - (baseRanks.get(row.p.slug) ?? i+1)),0) / variant.length);
+      }
+    }
+  }
+  const tokenizedComparables = snapshot.protocols
+    .filter(p => (p.gecko_id !== null || p.symbol !== null) && p.mcap_usd !== null && p.mcap_usd > 0 && p.category !== 'CEX')
+    .sort((a,b) => b.mcap_usd!-a.mcap_usd! || b.tvl_usd-a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+    .slice(0,20)
+    .map(p => ({slug:p.slug,name:p.name,category:p.category,tvl_usd:p.tvl_usd,mcap_usd:p.mcap_usd!,change_7d:p.change_7d}));
   const radar:RadarData = {
     schema:'token-radar/v1',
     as_of:snapshot.as_of,
@@ -337,7 +374,7 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
       formula:'round(TVL × shrunk category median(market cap / TVL) × exp(0.25 × capped 7-day growth) × maturity factor)',
       parameters:MODEL_PARAMETERS,
       assumptions:[
-        'Token-bearing snapshot protocols provide the market-cap-to-TVL benchmarks; category medians are geometrically shrunk to the global median with prior strength 5.',
+        'Token-bearing snapshot protocols provide the market-cap-to-TVL benchmarks; the global prior excludes CEX, bridge, liquid-staking/restaking, versioned and derivative-named products, and category medians are geometrically shrunk to it with prior strength 5.',
         'Seven-day growth is a modest momentum adjustment, capped at ±25% to prevent one week from dominating a structural valuation.',
         'Time since DefiLlama began tracking is a proxy for operating maturity, not proof of token-free duration; missing dates are neutral.',
         'Whole-dollar outputs are rounded only after all calculations; equal values are ordered by TVL then slug, with no artificial value perturbation.',
@@ -352,6 +389,13 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
     },
     benchmarks:[...benchmarks.categories.values()].sort((a,b)=>b.n-a.n || a.category.localeCompare(b.category,'en')),
     global_benchmark:benchmarks.global,
+    sensitivity:{
+      cases:topValues.length,
+      top_value_usd:[Math.min(...topValues),Math.max(...topValues)],
+      median_value_usd:[Math.min(...medianValues),Math.max(...medianValues)],
+      max_mean_absolute_rank_movement:Math.max(...rankMovements),
+    },
+    tokenized_comparables:tokenizedComparables,
     rows:board,
   };
   return { board,radar };

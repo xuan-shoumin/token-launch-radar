@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, lstatSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildDossier } from '../vendor/makefun-board.ts';
 
@@ -90,6 +90,11 @@ check('board_file', () => {
     assert.ok(Number.isSafeInteger(row.implied_value_usd) && row.implied_value_usd > 0 && row.implied_value_usd <= 100_000_000_000_000,`value ${row.slug}`);
   }
   assert.ok(new Set(board.rows.map(r => r.implied_value_usd)).size > 1,'all values identical');
+  const dataText = readFileSync(join(out,'data.js'),'utf8');
+  const prefix = 'window.TOKEN_RADAR=';
+  assert.ok(dataText.startsWith(prefix) && dataText.endsWith(';\n'),'data.js envelope');
+  const radar = JSON.parse(dataText.slice(prefix.length,-2));
+  assert.deepEqual(radar.rows,board.rows,'data.js rows differ from board.json');
 });
 check('sorted_by_value', () => {
   const sorted = [...board.rows].sort((a,b) => a.rank-b.rank);
@@ -119,6 +124,7 @@ check('screenshots', () => {
   assert.ok(files.length >= 3 && files.length <= 4,'screenshot count');
   screenshotStats = files.map(name => {
     const bytes = readFileSync(join(out,'screenshots',name));
+    assert.ok(bytes.equals(readFileSync(join('screenshots',name))),`${name} differs from committed screenshot source`);
     assert.ok(bytes.length <= 524_288,`${name} over 512 KiB`);
     const size = bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? pngSize(bytes) : jpegSize(bytes);
     const long = Math.max(size.width,size.height), short = Math.min(size.width,size.height);
@@ -136,6 +142,7 @@ check('dossier_matches', () => {
   assert.ok(actual.equals(Buffer.from(rebuilt)),'dossier differs from buildDossier bytes');
 });
 const report = {out,checked_at:new Date().toISOString(),results,dashboard_files:dashboardFiles.length,dashboard_bytes:dashboardFiles.reduce((sum,f) => sum + lstatSync(join(out,'dashboard',f)).size,0),board_rows:board?.rows.length,dossier_bytes:dossier ? readFileSync(join(out,'dossier.json')).length : null,dossier_text_bytes:dossier ? Buffer.byteLength(dossier.text,'utf8') : null,screenshots:screenshotStats};
-writeFileSync(join(out,'gate-test.json'),JSON.stringify(report,null,2)+'\n');
+mkdirSync('artifacts',{recursive:true});
+writeFileSync('artifacts/gate-test.json',JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify(report,null,2));
 if (results.some(r => r.status === 'FAIL')) process.exitCode = 1;

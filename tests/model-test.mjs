@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseSnapshot, estimateBenchmarks, scoreProtocol, buildRadar, boardIssue, MODEL_PARAMETERS } from '../lib/model.ts';
 
-const snapshot = parseSnapshot(readFileSync('official/kit/token-radar-01-kit/input/snapshot.json','utf8'));
+const snapshotPath = process.argv[2] ?? process.env.TOKEN_RADAR_SNAPSHOT ?? 'official/kit/token-radar-01-kit/input/snapshot.json';
+const snapshotBytes = readFileSync(snapshotPath);
+const snapshot = parseSnapshot(snapshotBytes.toString('utf8'));
 const guides = readFileSync('data/farm-guides.jsonl','utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse);
 const benchmarks = estimateBenchmarks(snapshot.protocols);
 const bySlug = new Map(snapshot.protocols.map(p => [p.slug,p]));
@@ -27,6 +30,10 @@ const second = buildRadar(snapshot,guides);
 assert.deepEqual(first,second,'buildRadar is not deterministic');
 assert.equal(boardIssue(first.board,snapshot),null);
 assert.equal(first.radar.counts.watchlist_covered,snapshot.watchlist.length);
+assert.equal(first.radar.sensitivity.cases,27);
+assert.ok(first.radar.sensitivity.top_value_usd[0] <= first.radar.sensitivity.top_value_usd[1]);
+assert.equal(first.radar.tokenized_comparables.length,20);
+assert.ok(first.radar.tokenized_comparables.every(p => !first.board.some(r => r.slug === p.slug)));
 assert.ok(first.board.length >= 100);
 assert.ok(first.radar.counts.non_watchlist_rows >= 60);
 
@@ -44,7 +51,7 @@ for (const growth_weight of [0,0.25,0.5]) {
 }
 const report = {
   verified_at:'2026-12-09',
-  input_sha256:'42a71213519479f3a180cc5010cbbf6bd18a2447fa0ad29e4c5122b6c9184393',
+  input_sha256:createHash('sha256').update(snapshotBytes).digest('hex'),
   counts:first.radar.counts,
   global_benchmark:benchmarks.global,
   category_benchmark_count:benchmarks.categories.size,

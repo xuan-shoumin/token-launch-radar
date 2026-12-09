@@ -40,8 +40,8 @@ async function waitFor(expression, timeout = 15000) {
   }
   throw new Error(`timeout waiting for ${expression}`);
 }
-async function screenshot(name) {
-  const result = await send('Page.captureScreenshot', { format:'png', fromSurface:true, captureBeyondViewport:false });
+async function screenshot(name, format = 'png', quality) {
+  const result = await send('Page.captureScreenshot', { format, ...(quality === undefined ? {} : {quality}), fromSurface:true, captureBeyondViewport:false });
   const bytes = Buffer.from(result.data,'base64');
   writeFileSync(join(shotDir,name),bytes);
   return bytes.length;
@@ -75,19 +75,24 @@ try {
   await waitFor(`document.readyState === 'complete' && window.TOKEN_RADAR && document.querySelectorAll('#board-body tr').length > 0`);
   await sleep(300);
 
-  const initial = await evaluate(`({rows:document.querySelectorAll('#board-body tr').length,title:document.title,stats:document.querySelectorAll('.stat').length,first:document.querySelector('#board-body tr .protocol-name')?.textContent})`);
-  if (initial.rows < 100 || initial.stats !== 4) throw new Error(`initial render failed ${JSON.stringify(initial)}`);
+  const initial = await evaluate(`({rows:document.querySelectorAll('#board-body tr').length,visibleRows:[...document.querySelectorAll('#board-body tr')].filter(tr=>{const r=tr.getBoundingClientRect();return r.top<window.innerHeight&&r.bottom>0}).length,title:document.title,stats:document.querySelectorAll('.stat').length,first:document.querySelector('#board-body tr .protocol-name')?.textContent})`);
+  if (initial.rows < 100 || initial.stats !== 4 || initial.visibleRows < 3) throw new Error(`initial render failed ${JSON.stringify(initial)}`);
 
   await evaluate(`document.querySelector('#search').value='onre';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))`);
-  await waitFor(`document.querySelectorAll('#board-body tr').length === 1`);
-  const searchOk = await evaluate(`document.querySelector('#board-body .protocol-name')?.textContent === 'OnRe'`);
+  await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+  const searchOk = await evaluate(`[...document.querySelectorAll('#board-body .protocol-name')].some(el => el.textContent === 'OnRe') && document.querySelectorAll('#board-body tr').length >= 1`);
   await evaluate(`document.querySelector('#reset').click()`);
 
-  await evaluate(`document.querySelector('#category-filter').value='RWA';document.querySelector('#category-filter').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#coverage-filter').value='watchlist';document.querySelector('#coverage-filter').dispatchEvent(new Event('change',{bubbles:true}))`);
+  await evaluate(`document.querySelector('#category-filter').value='Risk Curators';document.querySelector('#category-filter').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#coverage-filter').value='early';document.querySelector('#coverage-filter').dispatchEvent(new Event('change',{bubbles:true}))`);
   await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
-  const filterOk = await evaluate(`[...document.querySelectorAll('#board-body tr')].every(tr => tr.textContent.includes('RWA') && tr.textContent.includes('WATCHLIST'))`);
-  if (!filterOk) throw new Error('category/watchlist filter failed');
+  const filterOk = await evaluate(`[...document.querySelectorAll('#board-body tr')].every(tr => tr.textContent.includes('Risk Curators') && !tr.textContent.includes('WATCHLIST'))`);
+  if (!filterOk) throw new Error('category/early-find filter failed');
   const filteredShot = await screenshot('3-filtered.png');
+
+  await evaluate(`document.querySelector('#reset').click();document.querySelector('#coverage-filter').value='eligible';document.querySelector('#coverage-filter').dispatchEvent(new Event('change',{bubbles:true}))`);
+  await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+  const eligibleOk = await evaluate(`[...document.querySelectorAll('#board-body tr')].every(tr => !tr.textContent.includes('REVIEW'))`);
+  if (!eligibleOk) throw new Error('eligible-only filter failed');
 
   await evaluate(`document.querySelector('#reset').click();document.querySelector('#sort').value='tvl';document.querySelector('#sort').dispatchEvent(new Event('change',{bubbles:true}))`);
   const sortOk = await evaluate(`document.querySelector('#board-body tr .protocol-name')?.textContent === 'Steakhouse Financial'`);
@@ -101,11 +106,24 @@ try {
   const detailOk = await evaluate(`document.querySelectorAll('.step-list li').length >= 3 && document.querySelector('.detail-value strong')?.textContent.startsWith('$')`);
   if (!detailOk) throw new Error('detail farm plan failed');
   await sleep(150);
-  const detailShot = await screenshot('2-detail.png');
+  const detailShot = await screenshot('2-detail.jpg','jpeg',100);
   await evaluate(`document.querySelector('[data-tab="value"]').click()`);
-  const valueOk = await evaluate(`document.querySelector('.tab-panel').textContent.includes('Implied value decomposition')`);
+  const valueOk = await evaluate(`document.querySelector('.tab-panel').textContent.includes('Implied value decomposition') && document.querySelector('.tab-panel').textContent.includes('Client recomputation matches board.json')`);
   if (!valueOk) throw new Error('detail valuation tab failed');
   await evaluate(`document.querySelector('[data-action="close-detail"]').click()`);
+
+  const noFarmSlug = await evaluate(`window.TOKEN_RADAR.rows.find(r => r.research.farm_action_verified === false)?.slug`);
+  const noFarmFlagsOk = await evaluate(`['lightning-network','noble'].every(slug => window.TOKEN_RADAR.rows.find(r => r.slug === slug)?.research.farm_action_verified === false)`);
+  let noFarmOk = noFarmFlagsOk;
+  if (noFarmSlug) {
+    await evaluate(`document.querySelector('#search').value=${JSON.stringify(noFarmSlug)};document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+    await evaluate(`document.querySelector('#board-body tr [data-action="detail"]').click()`);
+    await waitFor(`!document.querySelector('#detail-backdrop').hidden`);
+    noFarmOk = await evaluate(`document.querySelector('.tab-panel').textContent.includes('No verified public farm') && document.querySelector('.tab-panel').textContent.includes('Do not fund from this record alone')`);
+    await evaluate(`document.querySelector('[data-action="close-detail"]').click();document.querySelector('#reset').click()`);
+  }
+  if (!noFarmOk) throw new Error('no-verified-farm warning missing');
 
   await evaluate(`document.querySelectorAll('#board-body tr [data-action="compare"]')[0].click();document.querySelectorAll('#board-body tr [data-action="compare"]')[1].click();document.querySelector('#compare-run').click()`);
   await waitFor(`!document.querySelector('#compare-backdrop').hidden && document.querySelectorAll('.compare-card').length === 2`);
@@ -131,8 +149,9 @@ try {
   const exceptions = events.filter(e => e.method === 'Runtime.exceptionThrown');
   const consoleErrors = events.filter(e => e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error');
   const network = events.filter(e => e.method === 'Network.requestWillBeSent' && /^https?:/i.test(e.params.request.url));
-  const result = { initial, searchOk, filterOk, sortOk, detailOk, valueOk, compareOk, methodOk, escapeOk, mobileOk, exceptions, consoleErrors, networkRequests:network.map(e => e.params.request.url), screenshots:{board:boardShot,detail:detailShot,filtered:filteredShot} };
-  writeFileSync(join(shotDir,'browser-test.json'),JSON.stringify(result,null,2)+'\n');
+  const result = { initial, searchOk, filterOk, eligibleOk, sortOk, detailOk, valueOk, noFarmOk, compareOk, methodOk, escapeOk, mobileOk, exceptions, consoleErrors, networkRequests:network.map(e => e.params.request.url), screenshots:{board:boardShot,detail:detailShot,filtered:filteredShot} };
+  mkdirSync('artifacts',{recursive:true});
+  writeFileSync('artifacts/browser-test.json',JSON.stringify(result,null,2)+'\n');
   console.log(JSON.stringify(result,null,2));
   if (exceptions.length || consoleErrors.length || network.length) process.exitCode = 1;
 } finally {

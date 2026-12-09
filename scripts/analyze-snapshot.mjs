@@ -63,7 +63,7 @@ const ledger = snap.protocols.map(p => {
   }
   const eligible = watch.has(p.slug) || (pretoken(p) && !blockedCategories.has(p.category ?? '') && !versionSuffix.test(p.name) && !derivativeWord.test(p.name) && !exchangePrefix.test(p.name) && !externalParent);
   return {
-    slug:p.slug,name:p.name,category:p.category,chains:p.chains,tvl_usd:p.tvl_usd,
+    slug:p.slug,name:p.name,name_standard:p.name.trim().replace(/\s+/g,' '),category:p.category,category_standard:p.category ?? 'Uncategorized',chains:p.chains,chains_standard:[...new Set(p.chains)].sort(),tvl_usd:p.tvl_usd,
     change_7d:p.change_7d,mcap_usd:p.mcap_usd,listed_at:p.listed_at,
     token_recorded:!pretoken(p),watchlist:watch.has(p.slug),eligible,
     exclusion_reasons:reasons,

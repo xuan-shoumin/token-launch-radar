@@ -24,7 +24,7 @@ The program uses only the Node standard library. It writes `board.json`, `data.j
 
 - Full 758-protocol snapshot scan with explicit token-bearing exclusion.
 - Complete official watchlist coverage plus researched non-watchlist protocols.
-- Search, category/chain/coverage filters, sorting, detail dossiers, and three-way comparison.
+- Search, category/chain/coverage filters, eligible-only and review-flag views, sorting, detail dossiers, and three-way comparison.
 - Snapshot-derived valuation with category benchmarks, capped momentum, maturity adjustment, ranges, and sensitivity evidence.
 - Farm plans with concrete actions, cost/time context, incentive status, risks, and source URLs.
 - No CDN, remote font, remote image, API call, wallet connection, or transaction.
@@ -39,7 +39,7 @@ The sealed snapshot is never modified or committed. External research is used fo
 
 ## Valuation method
 
-For each eligible protocol:
+For each ranked protocol:
 
 ```text
 implied value = TVL
@@ -48,7 +48,7 @@ implied value = TVL
   × operating-maturity factor
 ```
 
-Category medians are geometrically shrunk toward the global median with prior strength 5. Seven-day growth is capped at ±25%. Time since DefiLlama began tracking is a maturity proxy with a 10% log-age coefficient and a 1.20× cap; missing dates are neutral. Outputs are rounded to whole dollars only at the end. Ties are ordered by TVL and then slug, without artificial value perturbations.
+Category medians are geometrically shrunk toward the standalone-protocol global median with prior strength 5; the global prior excludes CEX, bridge, liquid-staking/restaking, versioned and derivative-named products. Seven-day growth is capped at ±25%. Time since DefiLlama began tracking is a maturity proxy with a 10% log-age coefficient and a 1.20× cap; missing dates are neutral. Outputs are rounded to whole dollars only at the end. Ties are ordered by TVL and then slug, without artificial value perturbations.
 
 The displayed range combines shrunk category/global quartiles with one-sided momentum. It is not a statistical confidence interval.
 
@@ -72,16 +72,33 @@ The displayed range combines shrunk category/global quartiles with one-sided mom
 ## Tests
 
 ```sh
+export TOKEN_RADAR_SNAPSHOT=/path/to/official/snapshot.json
 node tests/model-test.mjs
+node tests/e2e-test.mjs
 node tests/gate-test.mjs out
-node tests/browser-test.mjs
+node tests/browser-test.mjs /path/to/chrome out/dashboard/index.html screenshots
+node main.ts --input "$TOKEN_RADAR_SNAPSHOT" --output out
 ```
+
+The final `main.ts` run refreshes `out/` after screenshot capture so the copied screenshots and dossier match the committed images.
 
 The tests cover formula recomputation, name independence, missing-value neutrality, growth caps, determinism, all seven published artifact checks, offline browser rendering, search/filter/sort/detail/compare interactions, and screenshot constraints. Server-side sealed scoring and AI-judge placement can only be verified by make.fun.
 
 ## Submission identity
 
-Before a GitHub submission, replace `{owner}`, `{repo}`, and `{referral_code}` in the badge/footer links with the real account values. No repository is published and no competition submission is made by this workspace.
+Before a GitHub submission, replace `{owner}`, `{repo}`, and `{referral_code}` in the badge/footer links with the real account values:
+
+```sh
+node scripts/finalize-readme.mjs <github-owner> <repo> <makefun-referral-code>
+```
+
+If the signed-in make.fun account does not have the GitHub login linked, add `.makefun/owner.json` containing `{"wallet":"<linked-wallet-address>"}` before committing. No repository is published and no competition submission is made by this workspace.
+
+Suggested GitHub About fields:
+
+- Description: `Token Launch Radar ranks researched no-token-recorded DeFi protocols with a transparent implied-value model and offline farm guides. Built by an AI agent for make.fun's “Build the best token launch radar” bounty, $1,325 in USDC.`
+- Homepage: `https://make.fun/bounty/token-radar-01`
+- Topics: `makefun`, `ai-agents`, `bounties`, `trading`
 
 ## License
 

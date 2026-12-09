@@ -15,6 +15,7 @@
 /DECISIONS.md
 /REQUIREMENTS.md
 /VALIDATION.md
+/FINAL-REPORT.md
 
 # Never commit credentials or local environment files.
 .env
