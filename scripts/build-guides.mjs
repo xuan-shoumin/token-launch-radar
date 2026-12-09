@@ -1,0 +1,83 @@
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+
+const analysis = JSON.parse(readFileSync('research/snapshot-analysis.json','utf8'));
+const candidateBySlug = new Map(analysis.candidates.map(p => [p.slug,p]));
+const assignments = ['a','b','c'].flatMap(letter => JSON.parse(readFileSync(`research/assignments/batch-${letter}.json`,'utf8')));
+const expected = new Set(assignments.map(p => p.slug));
+const records = [];
+const sourceFiles = [];
+for (const letter of ['a','b','c']) {
+  const finalPath = `research/evidence/batch-${letter}.json`;
+  const paths = existsSync(finalPath) ? [finalPath] : [1,2,3,4].map(i => `research/evidence/batch-${letter}-part${i}.json`).filter(existsSync);
+  for (const path of paths) {
+    sourceFiles.push(path);
+    records.push(...JSON.parse(readFileSync(path,'utf8')));
+  }
+}
+const errors = [];
+const bySlug = new Map();
+const required = ['slug','name','purpose','products','chains_verified','farm_steps','cost_time','incentive_status','incentive_note','risks','eligibility','eligibility_note','sources','confidence','verified_at'];
+for (const record of records) {
+  if (!record || typeof record.slug !== 'string') { errors.push('record without slug'); continue; }
+  if (!expected.has(record.slug)) errors.push(`unexpected slug ${record.slug}`);
+  if (bySlug.has(record.slug)) errors.push(`duplicate slug ${record.slug}`);
+  bySlug.set(record.slug,record);
+  for (const key of required) if (!(key in record)) errors.push(`${record.slug}: missing ${key}`);
+  if (!Array.isArray(record.farm_steps) || record.farm_steps.length < 3 || record.farm_steps.length > 12) errors.push(`${record.slug}: farm step count`);
+  else for (const step of record.farm_steps) if (typeof step !== 'string' || step.trim().length < 20 || step.trim().length > 600) errors.push(`${record.slug}: farm step length`);
+  if (!Array.isArray(record.sources) || record.sources.length === 0) errors.push(`${record.slug}: no sources`);
+  else for (const source of record.sources) {
+    if (!source || typeof source.url !== 'string' || !/^https?:\/\//i.test(source.url)) errors.push(`${record.slug}: invalid source URL`);
+  }
+  if (!['confirmed_points','confirmed_rewards','no_public_incentive_found','unclear'].includes(record.incentive_status)) errors.push(`${record.slug}: incentive status`);
+  if (!['eligible','review','exclude_non_watchlist'].includes(record.eligibility)) errors.push(`${record.slug}: eligibility`);
+  if (!['high','medium','low'].includes(record.confidence)) errors.push(`${record.slug}: confidence`);
+}
+for (const slug of expected) if (!bySlug.has(slug)) errors.push(`missing slug ${slug}`);
+
+const normalizedStep = step => step.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const stepOwners = new Map();
+for (const record of bySlug.values()) {
+  for (const step of record.farm_steps ?? []) {
+    const key = normalizedStep(step);
+    const owners = stepOwners.get(key) ?? new Set();
+    owners.add(record.slug); stepOwners.set(key,owners);
+  }
+}
+const duplicateSteps = [...stepOwners.entries()].filter(([,owners]) => owners.size > 1).map(([step,owners]) => ({step,slugs:[...owners].sort()}));
+
+const included = [];
+const excluded = [];
+for (const assignment of assignments) {
+  const record = bySlug.get(assignment.slug);
+  if (!record) continue;
+  const candidate = candidateBySlug.get(record.slug);
+  let eligibility = record.eligibility;
+  let note = record.eligibility_note;
+  if (assignment.watchlist && eligibility === 'exclude_non_watchlist') {
+    eligibility = 'review';
+    note = `Official watchlist requires coverage. ${note}`;
+  }
+  if (!assignment.watchlist && candidate?.external_current_token_recorded) {
+    eligibility = 'exclude_non_watchlist';
+    note = `Current public DefiLlama metadata records a token although the sealed snapshot does not. ${note}`;
+  }
+  const final = { ...record, eligibility, eligibility_note:note };
+  if (eligibility === 'exclude_non_watchlist') excluded.push(final.slug); else included.push(final);
+}
+if (included.length < 100) errors.push(`only ${included.length} included protocols; below official minimum`);
+const watch = included.filter(r => candidateBySlug.get(r.slug)?.watchlist).length;
+if (watch !== analysis.counts.watchlist) errors.push(`watchlist coverage ${watch}/${analysis.counts.watchlist}`);
+included.sort((a,b) => (candidateBySlug.get(b.slug)?.tvl_usd ?? 0) - (candidateBySlug.get(a.slug)?.tvl_usd ?? 0) || a.slug.localeCompare(b.slug));
+writeFileSync('data/farm-guides.jsonl',included.map(r => JSON.stringify(r)).join('\n')+'\n');
+const report = {
+  verified_at:'2026-12-09',source_files:sourceFiles,expected:expected.size,records:records.length,included:included.length,excluded,
+  watchlist_covered:watch,non_watchlist:included.length-watch,
+  eligibility_counts:Object.fromEntries(['eligible','review','exclude_non_watchlist'].map(k => [k,included.filter(r => r.eligibility === k).length])),
+  confidence_counts:Object.fromEntries(['high','medium','low'].map(k => [k,included.filter(r => r.confidence === k).length])),
+  source_count_distribution:Object.fromEntries([...new Set(included.map(r => r.sources.length))].sort((a,b)=>a-b).map(n => [n,included.filter(r => r.sources.length === n).length])),
+  duplicate_steps:duplicateSteps,errors
+};
+writeFileSync('research/research-validation.json',JSON.stringify(report,null,2)+'\n');
+console.log(JSON.stringify(report,null,2));
+if (errors.length) process.exitCode = 1;

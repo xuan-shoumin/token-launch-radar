@@ -1,0 +1,143 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const chrome = process.argv[2] ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const pagePath = resolve(process.argv[3] ?? 'artifacts/smoke/dashboard/index.html');
+const shotDir = resolve(process.argv[4] ?? 'artifacts/smoke-shots');
+mkdirSync(shotDir, { recursive: true });
+const profile = mkdtempSync(resolve('artifacts/chrome-profile-'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const child = spawn(chrome, [
+  '--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',
+  '--allow-file-access-from-files','--remote-debugging-port=0',`--user-data-dir=${profile}`,
+  '--window-size=1440,900','about:blank'
+], { stdio: 'ignore' });
+
+let ws;
+let nextId = 1;
+const pending = new Map();
+const events = [];
+function send(method, params = {}) {
+  return new Promise((resolvePromise, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve:resolvePromise, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+async function evaluate(expression) {
+  const response = await send('Runtime.evaluate', { expression, returnByValue:true, awaitPromise:true });
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails));
+  return response.result.value;
+}
+async function waitFor(expression, timeout = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    try { if (await evaluate(expression)) return; } catch {}
+    await sleep(100);
+  }
+  throw new Error(`timeout waiting for ${expression}`);
+}
+async function screenshot(name) {
+  const result = await send('Page.captureScreenshot', { format:'png', fromSurface:true, captureBeyondViewport:false });
+  const bytes = Buffer.from(result.data,'base64');
+  writeFileSync(join(shotDir,name),bytes);
+  return bytes.length;
+}
+
+try {
+  const portFile = join(profile,'DevToolsActivePort');
+  for (let i=0;i<100 && !existsSync(portFile);i++) await sleep(100);
+  if (!existsSync(portFile)) throw new Error('Chrome did not create DevToolsActivePort');
+  const [port] = readFileSync(portFile,'utf8').split(/\r?\n/);
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const target = targets.find(t => t.type === 'page');
+  if (!target) throw new Error('No Chrome page target');
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolvePromise,reject) => { ws.addEventListener('open',resolvePromise,{once:true}); ws.addEventListener('error',reject,{once:true}); });
+  ws.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (message.id) {
+      const item = pending.get(message.id);
+      if (!item) return;
+      pending.delete(message.id);
+      if (message.error) item.reject(new Error(JSON.stringify(message.error))); else item.resolve(message.result);
+    } else events.push(message);
+  });
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Network.enable');
+  await send('Log.enable');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await send('Page.navigate',{url:pathToFileURL(pagePath).href});
+  await waitFor(`document.readyState === 'complete' && window.TOKEN_RADAR && document.querySelectorAll('#board-body tr').length > 0`);
+  await sleep(300);
+
+  const initial = await evaluate(`({rows:document.querySelectorAll('#board-body tr').length,title:document.title,stats:document.querySelectorAll('.stat').length,first:document.querySelector('#board-body tr .protocol-name')?.textContent})`);
+  if (initial.rows < 100 || initial.stats !== 4) throw new Error(`initial render failed ${JSON.stringify(initial)}`);
+
+  await evaluate(`document.querySelector('#search').value='onre';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))`);
+  await waitFor(`document.querySelectorAll('#board-body tr').length === 1`);
+  const searchOk = await evaluate(`document.querySelector('#board-body .protocol-name')?.textContent === 'OnRe'`);
+  await evaluate(`document.querySelector('#reset').click()`);
+
+  await evaluate(`document.querySelector('#category-filter').value='RWA';document.querySelector('#category-filter').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#coverage-filter').value='watchlist';document.querySelector('#coverage-filter').dispatchEvent(new Event('change',{bubbles:true}))`);
+  await waitFor(`document.querySelectorAll('#board-body tr').length > 0`);
+  const filterOk = await evaluate(`[...document.querySelectorAll('#board-body tr')].every(tr => tr.textContent.includes('RWA') && tr.textContent.includes('WATCHLIST'))`);
+  if (!filterOk) throw new Error('category/watchlist filter failed');
+  const filteredShot = await screenshot('3-filtered.png');
+
+  await evaluate(`document.querySelector('#reset').click();document.querySelector('#sort').value='tvl';document.querySelector('#sort').dispatchEvent(new Event('change',{bubbles:true}))`);
+  const sortOk = await evaluate(`document.querySelector('#board-body tr .protocol-name')?.textContent === 'Steakhouse Financial'`);
+  if (!sortOk) throw new Error('TVL sort failed');
+  await evaluate(`document.querySelector('#sort').value='rank';document.querySelector('#sort').dispatchEvent(new Event('change',{bubbles:true}));window.scrollTo(0,0)`);
+  await sleep(150);
+  const boardShot = await screenshot('1-board.png');
+
+  await evaluate(`document.querySelector('#board-body tr [data-action="detail"]').click()`);
+  await waitFor(`!document.querySelector('#detail-backdrop').hidden && document.querySelector('#detail-title')`);
+  const detailOk = await evaluate(`document.querySelectorAll('.step-list li').length >= 3 && document.querySelector('.detail-value strong')?.textContent.startsWith('$')`);
+  if (!detailOk) throw new Error('detail farm plan failed');
+  await sleep(150);
+  const detailShot = await screenshot('2-detail.png');
+  await evaluate(`document.querySelector('[data-tab="value"]').click()`);
+  const valueOk = await evaluate(`document.querySelector('.tab-panel').textContent.includes('Implied value decomposition')`);
+  if (!valueOk) throw new Error('detail valuation tab failed');
+  await evaluate(`document.querySelector('[data-action="close-detail"]').click()`);
+
+  await evaluate(`document.querySelectorAll('#board-body tr [data-action="compare"]')[0].click();document.querySelectorAll('#board-body tr [data-action="compare"]')[1].click();document.querySelector('#compare-run').click()`);
+  await waitFor(`!document.querySelector('#compare-backdrop').hidden && document.querySelectorAll('.compare-card').length === 2`);
+  const compareOk = await evaluate(`document.querySelectorAll('.compare-card').length === 2`);
+  await evaluate(`document.querySelector('[data-action="close-compare"]').click()`);
+
+  await evaluate(`document.querySelector('[data-view="method"]').click()`);
+  const methodOk = await evaluate(`!document.querySelector('#method-view').hidden && document.querySelector('#method-content').textContent.includes('Token-bearing comparables')`);
+  if (!methodOk) throw new Error('method view failed');
+
+  await evaluate(`document.querySelector('[data-view="board"]').click();document.querySelector('#board-body tr [data-action="detail"]').click()`);
+  await waitFor(`!document.querySelector('#detail-backdrop').hidden`);
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  const escapeOk = await evaluate(`document.querySelector('#detail-backdrop').hidden`);
+  if (!escapeOk) throw new Error('Escape did not close detail');
+
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await sleep(150);
+  const mobileOk = await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`);
+  if (!mobileOk) throw new Error('mobile layout overflows viewport');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+
+  const exceptions = events.filter(e => e.method === 'Runtime.exceptionThrown');
+  const consoleErrors = events.filter(e => e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error');
+  const network = events.filter(e => e.method === 'Network.requestWillBeSent' && /^https?:/i.test(e.params.request.url));
+  const result = { initial, searchOk, filterOk, sortOk, detailOk, valueOk, compareOk, methodOk, escapeOk, mobileOk, exceptions, consoleErrors, networkRequests:network.map(e => e.params.request.url), screenshots:{board:boardShot,detail:detailShot,filtered:filteredShot} };
+  writeFileSync(join(shotDir,'browser-test.json'),JSON.stringify(result,null,2)+'\n');
+  console.log(JSON.stringify(result,null,2));
+  if (exceptions.length || consoleErrors.length || network.length) process.exitCode = 1;
+} finally {
+  if (ws) ws.close();
+  child.kill();
+  await sleep(300);
+  rmSync(profile,{recursive:true,force:true});
+}

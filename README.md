@@ -1,0 +1,88 @@
+# token-launch-radar
+
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/{owner}/{repo}/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/{owner}/{repo}/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+
+Token Launch Radar is a deterministic Node 22 program and fully offline dashboard for researching DeFi protocols that record no token in the sealed DefiLlama snapshot. It covers the complete official watchlist, adds researched early finds, ranks them with a transparent implied-value model, and provides sourced, protocol-specific farm plans.
+
+## Run it
+
+```sh
+node main.ts --input /input/snapshot.json --output /output
+```
+
+On a local machine, pass the path to the official kit's `input/snapshot.json` and any writable output directory:
+
+```sh
+node main.ts --input /path/to/kit/input/snapshot.json --output out
+```
+
+The program uses only the Node standard library. It writes `board.json`, `data.js`, `dashboard/`, `screenshots/`, and the byte-exact official `dossier.json`.
+
+## Features
+
+- Full 758-protocol snapshot scan with explicit token-bearing exclusion.
+- Complete official watchlist coverage plus researched non-watchlist protocols.
+- Search, category/chain/coverage filters, sorting, detail dossiers, and three-way comparison.
+- Snapshot-derived valuation with category benchmarks, capped momentum, maturity adjustment, ranges, and sensitivity evidence.
+- Farm plans with concrete actions, cost/time context, incentive status, risks, and source URLs.
+- No CDN, remote font, remote image, API call, wallet connection, or transaction.
+
+## Data sources
+
+- Sealed competition input: DefiLlama `https://api.llama.fi/protocols`, fetched once by the organizer and identified by `as_of`/`source` inside `snapshot.json`.
+- Official make.fun kit: rules, input field guide, and the unchanged `vendor/makefun-board.ts` dossier library.
+- Protocol research: official protocol websites, documentation, announcements, and GitHub where available; each shipped guide records its sources and verification date.
+
+The sealed snapshot is never modified or committed. External research is used for eligibility and farm actions, not to rewrite snapshot monetary inputs.
+
+## Valuation method
+
+For each eligible protocol:
+
+```text
+implied value = TVL
+  × shrunk category median(token market cap / TVL)
+  × exp(0.25 × capped 7-day TVL growth)
+  × operating-maturity factor
+```
+
+Category medians are geometrically shrunk toward the global median with prior strength 5. Seven-day growth is capped at ±25%. Time since DefiLlama began tracking is a maturity proxy with a 10% log-age coefficient and a 1.20× cap; missing dates are neutral. Outputs are rounded to whole dollars only at the end. Ties are ordered by TVL and then slug, without artificial value perturbations.
+
+The displayed range combines shrunk category/global quartiles with one-sided momentum. It is not a statistical confidence interval.
+
+## Design decisions
+
+- Monetary scores are name-independent and computed only from snapshot fields.
+- Research can exclude an unreviewed non-watchlist candidate or supply farm actions, but cannot override a value.
+- “No token recorded” is deliberately not phrased as “no token exists.”
+- Raw research and local test artifacts stay outside the submitted source tree.
+- The dashboard source is kept below the organizer's 65,536-byte dossier text cap.
+
+## Limitations
+
+- The snapshot has no revenue, fees, circulating supply, FDV, user counts, or confirmed airdrop flag.
+- Market cap is not fully diluted valuation.
+- Category samples are uneven; low-sample categories are explicitly marked low confidence.
+- A protocol may have issued a token that DefiLlama does not record.
+- Implied value is not a token-price forecast, launch probability, airdrop probability, investment advice, or expected return.
+- Farm actions involve smart-contract, market, custody, liquidity, and regulatory risks. Verify current official documentation before acting.
+
+## Tests
+
+```sh
+node tests/model-test.mjs
+node tests/gate-test.mjs out
+node tests/browser-test.mjs
+```
+
+The tests cover formula recomputation, name independence, missing-value neutrality, growth caps, determinism, all seven published artifact checks, offline browser rendering, search/filter/sort/detail/compare interactions, and screenshot constraints. Server-side sealed scoring and AI-judge placement can only be verified by make.fun.
+
+## Submission identity
+
+Before a GitHub submission, replace `{owner}`, `{repo}`, and `{referral_code}` in the badge/footer links with the real account values. No repository is published and no competition submission is made by this workspace.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

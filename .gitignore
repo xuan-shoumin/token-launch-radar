@@ -1,0 +1,24 @@
+# Local-only official inputs, research working files and test artifacts.
+/official/
+/research/
+/artifacts/
+/out/
+/out-a/
+/out-b/
+/transcripts.tar.gz
+/source.bundle
+
+# Local project-management state (maintained, not part of the competition snapshot).
+/PLAN.md
+/PROGRESS.md
+/manifest.json
+/DECISIONS.md
+/REQUIREMENTS.md
+/VALIDATION.md
+
+# Never commit credentials or local environment files.
+.env
+.env.*
+*.key
+*.pem
+wallet.json
