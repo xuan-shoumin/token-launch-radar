@@ -88,6 +88,8 @@ The tests cover formula recomputation, name independence, missing-value neutrali
 
 ## Submission identity
 
+See [GITHUB-UPLOAD.md](GITHUB-UPLOAD.md) for the complete English upload walkthrough.
+
 Before a GitHub submission, replace `{owner}`, `{repo}`, and `{referral_code}` in the badge/footer links with the real account values:
 
 ```sh
