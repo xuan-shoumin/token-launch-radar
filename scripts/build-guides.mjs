@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 const analysis = JSON.parse(readFileSync('research/snapshot-analysis.json','utf8'));
 const withExpansion = process.argv.includes('--with-expansion');
 const withBoundaryReserve = process.argv.includes('--with-boundary-reserve');
+const withReference = process.argv.includes('--with-reference');
 const expandedPool = existsSync('research/expanded-pool.json') ? JSON.parse(readFileSync('research/expanded-pool.json','utf8')) : analysis.candidates;
 const candidateBySlug = new Map([...analysis.candidates,...expandedPool].map(p => [p.slug,p]));
 const batches = ['a','b','c',...(process.argv.includes('--with-reserve') ? ['reserve'] : [])];
@@ -39,9 +40,32 @@ if (withExpansion || withBoundaryReserve) {
   for (let i=records.length-1;i>=0;i--) if (expansionBySlug.has(records[i].slug)) records.splice(i,1);
   records.push(...expansionRecords);
 }
+const referenceRecords = [];
+if (withReference) {
+  for (const letter of ['reference-a','reference-b','reference-c']) {
+    const rows = JSON.parse(readFileSync(`research/assignments/${letter}.json`,'utf8'));
+    for (const row of rows) {
+      assignmentBySlug.set(row.slug,row);
+      if (!candidateBySlug.has(row.slug)) candidateBySlug.set(row.slug,row);
+    }
+    const finalPath = `research/evidence/${letter}.json`;
+    const paths = existsSync(finalPath) ? [finalPath] : [1,2,3,4].map(i => `research/evidence/${letter}-part${i}.json`).filter(existsSync);
+    for (const path of paths) {
+      sourceFiles.push(path);
+      referenceRecords.push(...JSON.parse(readFileSync(path,'utf8')));
+    }
+  }
+  for (const record of referenceRecords) {
+    if (record.reference_kind === 'staking_boundary') {
+      record.eligibility = 'reference_only';
+      record.eligibility_note = `Reference-only staking/restaking boundary; excluded from launch ranking to avoid contaminating pre-token ranks. ${record.eligibility_note}`;
+    }
+  }
+  records.push(...referenceRecords);
+}
 const assignments = [...assignmentBySlug.values()];
 const expected = new Set(assignmentBySlug.keys());
-for (const recheckPath of ['research/evidence/batch-a-fixes.json','research/evidence/batch-b-fixes.json','research/evidence/batch-c-fixes.json','research/evidence/batch-b-recheck.json','research/evidence/batch-eligibility-recheck.json','research/evidence/batch-reserve-fixes.json','research/evidence/batch-final-eligibility-fixes.json','research/evidence/batch-top-cost-fixes.json','research/evidence/expansion-recheck.json']) {
+for (const recheckPath of ['research/evidence/batch-a-fixes.json','research/evidence/batch-b-fixes.json','research/evidence/batch-c-fixes.json','research/evidence/batch-b-recheck.json','research/evidence/batch-eligibility-recheck.json','research/evidence/batch-reserve-fixes.json','research/evidence/batch-final-eligibility-fixes.json','research/evidence/batch-top-cost-fixes.json','research/evidence/expansion-recheck.json','research/evidence/reference-duplicate-fixes.json']) {
   if (!existsSync(recheckPath)) continue;
   const rechecks = JSON.parse(readFileSync(recheckPath,'utf8'));
   const replaced = new Set(rechecks.map(r => r.slug));
@@ -85,7 +109,7 @@ for (const record of records) {
     if (!source || typeof source.url !== 'string' || !/^https?:\/\//i.test(source.url)) errors.push(`${record.slug}: invalid source URL`);
   }
   if (!['confirmed_points','confirmed_rewards','no_public_incentive_found','unclear'].includes(record.incentive_status)) errors.push(`${record.slug}: incentive status`);
-  if (!['eligible','review','exclude_non_watchlist'].includes(record.eligibility)) errors.push(`${record.slug}: eligibility`);
+  if (!['eligible','review','exclude_non_watchlist','reference_only'].includes(record.eligibility)) errors.push(`${record.slug}: eligibility`);
   if (!['high','medium','low'].includes(record.confidence)) errors.push(`${record.slug}: confidence`);
   if (typeof record.farm_action_verified !== 'boolean') errors.push(`${record.slug}: farm_action_verified`);
 }
@@ -124,9 +148,14 @@ for (let i=0;i<stepEntries.length;i++) {
 
 const included = [];
 const excluded = [];
+const referenceIncluded = [];
 for (const assignment of assignments) {
   const record = bySlug.get(assignment.slug);
   if (!record) continue;
+  if (record.eligibility === 'reference_only') {
+    referenceIncluded.push({ ...record, eligibility:'reference_only' });
+    continue;
+  }
   const candidate = candidateBySlug.get(record.slug);
   let eligibility = record.eligibility;
   let note = record.eligibility_note;
@@ -145,16 +174,23 @@ for (const assignment of assignments) {
   const final = { ...record, eligibility, eligibility_note:note };
   if (eligibility === 'exclude_non_watchlist') excluded.push(final.slug); else included.push(final);
 }
-const minimumRows = (withExpansion || withBoundaryReserve) ? 200 : 100;
+const minimumRows = withReference ? 212 : (withExpansion || withBoundaryReserve) ? 200 : 100;
 if (included.length < minimumRows) errors.push(`only ${included.length} included protocols; below ${minimumRows}-row target`);
+if (withReference && included.length + referenceIncluded.length < 310) errors.push(`only ${included.length + referenceIncluded.length} total supported protocols; below 310 target`);
 const watch = included.filter(r => candidateBySlug.get(r.slug)?.watchlist).length;
 if (watch !== analysis.counts.watchlist) errors.push(`watchlist coverage ${watch}/${analysis.counts.watchlist}`);
 included.sort((a,b) => (candidateBySlug.get(b.slug)?.tvl_usd ?? 0) - (candidateBySlug.get(a.slug)?.tvl_usd ?? 0) || a.slug.localeCompare(b.slug));
+referenceIncluded.sort((a,b) => (candidateBySlug.get(b.slug)?.tvl_usd ?? 0) - (candidateBySlug.get(a.slug)?.tvl_usd ?? 0) || a.slug.localeCompare(b.slug));
 const dryRun = process.argv.includes('--dry-run');
-if (!dryRun) writeFileSync('data/farm-guides.jsonl',included.map(r => JSON.stringify(r)).join('\n')+'\n');
+if (!dryRun) {
+  writeFileSync('data/farm-guides.jsonl',included.map(r => JSON.stringify(r)).join('\n')+'\n');
+  writeFileSync('data/reference-protocols.jsonl',referenceIncluded.map(r => JSON.stringify(r)).join('\n')+'\n');
+}
 const report = {
   verified_at:'2026-12-09',source_files:sourceFiles,expected:expected.size,records:records.length,included:included.length,excluded,
   watchlist_covered:watch,non_watchlist:included.length-watch,
+  reference_protocols:referenceIncluded.length,total_supported:included.length+referenceIncluded.length,
+  reference_kind_counts:Object.fromEntries(['cex_reference','bridge_reference','staking_boundary'].map(k => [k,referenceIncluded.filter(r => r.reference_kind === k).length])),
   expansion_records:expansionRecords.length,boundary_derivative_included:included.filter(r => r.boundary_derivative_review === true).length,
   eligibility_counts:Object.fromEntries(['eligible','review','exclude_non_watchlist'].map(k => [k,included.filter(r => r.eligibility === k).length])),
   confidence_counts:Object.fromEntries(['high','medium','low'].map(k => [k,included.filter(r => r.confidence === k).length])),

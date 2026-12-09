@@ -34,10 +34,11 @@ export interface Guide {
   incentive_status: 'confirmed_points' | 'confirmed_rewards' | 'no_public_incentive_found' | 'unclear';
   incentive_note: string;
   risks: string[];
-  eligibility: 'eligible' | 'review' | 'exclude_non_watchlist';
+  eligibility: 'eligible' | 'review' | 'exclude_non_watchlist' | 'reference_only';
   eligibility_note: string;
   farm_action_verified: boolean;
   boundary_derivative_review?: boolean;
+  reference_kind?: 'cex_reference' | 'bridge_reference' | 'staking_boundary';
   sources: Array<{ title: string; url: string; kind: 'official' | 'reliable_secondary'; supports: string; retrieved_at?: string; retrieval_status?: string }>;
   confidence: 'high' | 'medium' | 'low';
   verified_at: string;
@@ -113,6 +114,26 @@ export interface BoardRow {
   };
 }
 
+export interface ReferenceProtocol {
+  slug: string;
+  name: string;
+  category: string | null;
+  chains: string[];
+  tvl_usd: number;
+  change_7d: number | null;
+  listed_at: string | null;
+  reference_kind: 'cex_reference' | 'bridge_reference' | 'staking_boundary';
+  eligibility: 'reference_only';
+  purpose: string;
+  products: string[];
+  interaction_steps: string[];
+  cost_time: string;
+  risks: string[];
+  sources: Guide['sources'];
+  confidence: Guide['confidence'];
+  verified_at: string;
+}
+
 export interface RadarData {
   schema: 'token-radar/v1';
   as_of: string;
@@ -127,6 +148,8 @@ export interface RadarData {
     board_rows: number;
     watchlist_covered: number;
     non_watchlist_rows: number;
+    reference_protocols: number;
+    total_supported: number;
   };
   methodology: {
     summary: string;
@@ -145,6 +168,7 @@ export interface RadarData {
     max_mean_absolute_rank_movement: number;
   };
   tokenized_comparables: Array<{slug:string;name:string;category:string|null;tvl_usd:number;mcap_usd:number;change_7d:number|null}>;
+  reference_protocols: ReferenceProtocol[];
   rows: BoardRow[];
 }
 
@@ -283,7 +307,7 @@ export function scoreProtocol(p: Protocol, asOf: string, benchmarks: { global:Be
   };
 }
 
-export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRow[]; radar:RadarData } {
+export function buildRadar(snapshot: Snapshot, guides: Guide[], references: Guide[] = []): { board:BoardRow[]; radar:RadarData } {
   const guideBySlug = new Map(guides.map(g => [g.slug,g]));
   if (guideBySlug.size !== guides.length) throw new Error('research: duplicate guide slug');
   for (const slug of snapshot.watchlist) if (!guideBySlug.has(slug)) throw new Error(`research: watchlist protocol ${slug} has no reviewed guide`);
@@ -298,7 +322,7 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
     }
     if (p.gecko_id !== null || p.symbol !== null) continue;
     if (guide.eligibility === 'exclude_non_watchlist') continue;
-    if (EXCHANGE_PREFIX.test(p.name)) continue;
+    if (EXCHANGE_PREFIX.test(p.name) && guide.boundary_derivative_review !== true) continue;
     if (BLOCKED_CATEGORIES.has(p.category ?? '') && guide.boundary_derivative_review !== true) continue;
     if (VERSION_SUFFIX.test(p.name) && guide.eligibility !== 'review') continue;
     if (DERIVATIVE_WORD.test(p.name) && guide.eligibility !== 'review') continue;
@@ -373,6 +397,8 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
       board_rows:board.length,
       watchlist_covered:watchlistCovered,
       non_watchlist_rows:board.length-watchlistCovered,
+      reference_protocols:references.length,
+      total_supported:board.length+references.length,
     },
     methodology:{
       summary:'Implied token market value if the sealed protocol record persisted. It is not a token-price forecast, airdrop probability, or expected user return.',
@@ -401,6 +427,15 @@ export function buildRadar(snapshot: Snapshot, guides: Guide[]): { board:BoardRo
       max_mean_absolute_rank_movement:Math.max(...rankMovements),
     },
     tokenized_comparables:tokenizedComparables,
+    reference_protocols:references.map(guide => {
+      const p = snapshot.protocols.find(item => item.slug === guide.slug)!;
+      return {
+        slug:guide.slug,name:guide.name,category:p.category,chains:p.chains,tvl_usd:p.tvl_usd,
+        change_7d:p.change_7d,listed_at:p.listed_at,reference_kind:guide.reference_kind ?? 'bridge_reference',eligibility:'reference_only',
+        purpose:guide.purpose,products:guide.products,interaction_steps:guide.farm_steps,cost_time:guide.cost_time,
+        risks:guide.risks,sources:guide.sources,confidence:guide.confidence,verified_at:guide.verified_at
+      };
+    }),
     rows:board,
   };
   return { board,radar };

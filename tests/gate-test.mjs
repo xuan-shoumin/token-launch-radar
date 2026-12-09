@@ -96,6 +96,9 @@ check('board_file', () => {
   assert.ok(dataText.startsWith(prefix) && dataText.endsWith(';\n'),'data.js envelope');
   const radar = JSON.parse(dataText.slice(prefix.length,-2));
   assert.deepEqual(radar.rows,board.rows,'data.js rows differ from board.json');
+  assert.ok(Array.isArray(radar.reference_protocols),'reference_protocols missing');
+  assert.ok(radar.reference_protocols.every(r => !board.rows.some(row => row.slug === r.slug)),'reference protocol leaked into launch board');
+  assert.equal(radar.counts.total_supported,board.rows.length+radar.reference_protocols.length);
 });
 check('sorted_by_value', () => {
   const sorted = [...board.rows].sort((a,b) => a.rank-b.rank);

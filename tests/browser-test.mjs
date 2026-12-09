@@ -177,6 +177,29 @@ try {
   const methodOk = await evaluate(`!document.querySelector('#method-view').hidden && document.querySelector('#method-content').textContent.includes('Token-bearing comparables')`);
   if (!methodOk) throw new Error('method view failed');
 
+  const hasReferences = await evaluate(`(window.TOKEN_RADAR.reference_protocols?.length ?? 0) > 0`);
+  let referenceOk = true;
+  if (hasReferences) {
+    await evaluate(`document.querySelector('[data-view="reference"]').click()`);
+    await waitFor(`document.querySelectorAll('.reference-card').length > 0`);
+    referenceOk = await evaluate(`document.querySelector('#reference-stats').textContent.includes('Total supported') && document.querySelectorAll('.reference-card').length > 0`);
+    await evaluate(`document.querySelector('#reference-kind').value='cex_reference';document.querySelector('#reference-kind').dispatchEvent(new Event('change',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('.reference-card').length > 0`);
+    referenceOk = referenceOk && await evaluate(`[...document.querySelectorAll('.reference-card')].every(card => card.textContent.includes('CENTRALIZED EXCHANGE'))`);
+    await evaluate(`document.querySelector('#reference-reset').click();document.querySelector('#reference-search').value='Poloniex';document.querySelector('#reference-search').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('.reference-card').length > 0`);
+    referenceOk = referenceOk && await evaluate(`[...document.querySelectorAll('.reference-card')].every(card => card.textContent.includes('Poloniex'))`);
+    await evaluate(`document.querySelector('#reference-reset').click();const sel=document.querySelector('#reference-category');sel.value=[...sel.options].find(o=>o.value!=='all').value;sel.dispatchEvent(new Event('change',{bubbles:true}))`);
+    await waitFor(`document.querySelectorAll('.reference-card').length > 0`);
+    referenceOk = referenceOk && await evaluate(`[...document.querySelectorAll('.reference-card')].every(card => card.textContent.includes(document.querySelector('#reference-category').value))`);
+    await evaluate(`document.querySelector('#reference-reset').click();document.querySelector('#reference-sort').value='name';document.querySelector('#reference-sort').dispatchEvent(new Event('change',{bubbles:true}))`);
+    referenceOk = referenceOk && await evaluate(`(() => { const names=[...document.querySelectorAll('.reference-card h3')].map(el=>el.textContent); return names.every((n,i)=>i===0||names[i-1].localeCompare(n)<=0); })()`);
+    await evaluate(`document.querySelector('#reference-reset').click();document.querySelector('.reference-card').open=true`);
+    referenceOk = referenceOk && await evaluate(`document.querySelector('.reference-card .reference-body').textContent.includes('Research interaction steps') && document.querySelector('.reference-card .reference-body').textContent.includes('Sources')`);
+    await evaluate(`document.querySelector('#reference-reset').click()`);
+  }
+  if (!referenceOk) throw new Error('infrastructure reference view failed');
+
   await evaluate(`document.querySelector('[data-view="board"]').click();document.querySelector('#board-body tr [data-action="detail"]').click()`);
   await waitFor(`!document.querySelector('#detail-backdrop').hidden`);
   await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
@@ -192,7 +215,7 @@ try {
   const exceptions = events.filter(e => e.method === 'Runtime.exceptionThrown');
   const consoleErrors = events.filter(e => e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error');
   const network = events.filter(e => e.method === 'Network.requestWillBeSent' && /^https?:/i.test(e.params.request.url));
-  const result = { initial, searchOk, filterOk, eligibleOk, sortOk, detailOk, valueOk, noFarmOk, boundaryOk, accessOk, relatedOk, compareOk, methodOk, escapeOk, mobileOk, exceptions, consoleErrors, networkRequests:network.map(e => e.params.request.url), screenshots:{board:boardShot,detail:detailShot,filtered:filteredShot} };
+  const result = { initial, searchOk, filterOk, eligibleOk, sortOk, detailOk, valueOk, noFarmOk, boundaryOk, accessOk, relatedOk, compareOk, methodOk, referenceOk, escapeOk, mobileOk, exceptions, consoleErrors, networkRequests:network.map(e => e.params.request.url), screenshots:{board:boardShot,detail:detailShot,filtered:filteredShot} };
   mkdirSync('artifacts',{recursive:true});
   writeFileSync('artifacts/browser-test.json',JSON.stringify(result,null,2)+'\n');
   console.log(JSON.stringify(result,null,2));

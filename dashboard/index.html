@@ -19,6 +19,7 @@
         <nav aria-label="Primary">
           <button class="nav-button active" data-view="board">Board</button>
           <button class="nav-button" data-view="method">Method</button>
+          <button class="nav-button" data-view="reference">Infrastructure</button>
         </nav>
       </div>
     </header>
@@ -68,6 +69,28 @@
           </div>
           <div id="empty" class="empty" hidden>No protocols match these filters. Try a broader search.</div>
           <div class="table-footer"><span>Values are model claims, not price forecasts or airdrop promises.</span><button id="compare-open" class="text-button" disabled>Compare selected <b>0</b></button></div>
+        </section>
+      </section>
+
+      <section id="reference-view" class="view" hidden>
+        <div class="method-head">
+          <p class="eyebrow">RESEARCHED / NOT LAUNCH-RANKED</p>
+          <h1>Infrastructure reference.</h1>
+          <p>Centralized exchanges and bridges are kept here for market-infrastructure research. They are deliberately excluded from the launch board and implied-value ranking.</p>
+          <p class="reference-scope"><b>98 researched references:</b> 42 centralized exchanges · 43 bridges · 13 staking/restaking boundary products. Total supported coverage: 310 protocols, including 212 launch-board rows.</p>
+        </div>
+        <div class="stat-grid" id="reference-stats"></div>
+        <section class="board-card">
+          <div class="board-heading"><div><p class="eyebrow">REFERENCE UNIVERSE</p><h2 id="reference-title">Infrastructure <span id="reference-count"></span></h2></div></div>
+          <div class="toolbar reference-toolbar">
+            <label class="search-field"><span>Search</span><input id="reference-search" type="search" placeholder="Name, category, chain…" autocomplete="off"></label>
+            <label><span>Type</span><select id="reference-kind"><option value="all">All infrastructure</option><option value="cex_reference">Centralized exchanges</option><option value="bridge_reference">Bridges</option><option value="staking_boundary">Staking / restaking boundary</option></select></label>
+            <label><span>Category</span><select id="reference-category"></select></label>
+            <label><span>Sort</span><select id="reference-sort"><option value="tvl">TVL</option><option value="name">Name</option></select></label>
+            <button id="reference-reset" class="reset-button">Reset</button>
+          </div>
+          <div id="reference-grid" class="reference-grid"></div>
+          <div id="reference-empty" class="empty" hidden>No infrastructure records match these filters.</div>
         </section>
       </section>
 

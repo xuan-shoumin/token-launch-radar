@@ -25,6 +25,7 @@ The program uses only the Node standard library. It writes `board.json`, `data.j
 - Full 758-protocol snapshot scan with explicit token-bearing exclusion.
 - Complete official watchlist coverage plus researched non-watchlist protocols.
 - Search, category/chain/coverage filters, eligible-only, review-flag and derivative-boundary views, sorting, detail dossiers, and three-way comparison.
+- A separate Infrastructure reference view for researched CEX and bridge protocols, deliberately excluded from launch ranking.
 - Snapshot-derived valuation with category benchmarks, capped momentum, maturity adjustment, ranges, and sensitivity evidence.
 - Farm plans with concrete actions, cost/time context, incentive status, risks, and source URLs.
 - No CDN, remote font, remote image, API call, wallet connection, or transaction.

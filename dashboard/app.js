@@ -36,6 +36,7 @@
   const state = {
     search: '', category: params.get('category') || 'all', chain: params.get('chain') || 'all',
     coverage: params.get('coverage') || 'all', sort: params.get('sort') || 'rank',
+    referenceSearch:'', referenceKind:'all', referenceCategory:'all', referenceSort:'tvl',
     compare: new Set(), detail: null, tab: 'farm'
   };
 
@@ -48,6 +49,8 @@
   $('#chain-filter').value = chains.includes(state.chain) ? state.chain : 'all';
   $('#coverage-filter').value = state.coverage;
   $('#sort').value = state.sort;
+  const referenceCategories = [...new Set((data.reference_protocols ?? []).map(r => r.category).filter(Boolean))].sort();
+  $('#reference-category').innerHTML = '<option value="all">All categories</option>' + referenceCategories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
 
   function renderStats() {
     const c = data.counts;
@@ -189,6 +192,29 @@
     $('#detail-panel').innerHTML = `<div class="detail-head"><p class="eyebrow">PROTOCOL DOSSIER / RANK ${String(row.rank).padStart(2,'0')}</p><button class="close-button" data-action="close-detail" aria-label="Close detail">×</button></div><div class="detail-body"><div class="detail-title-row"><span class="protocol-icon">${esc(initials(row.name))}</span><div><h2 id="detail-title">${esc(row.name)}</h2><div class="detail-sub">${esc(row.category || 'Uncategorized')} · ${esc(row.chains.join(', '))} · ${row.watchlist ? 'Official watchlist' : 'Non-watchlist early find'}</div></div></div><div class="detail-value"><label>Implied token market value</label><strong>${usd(row.implied_value_usd)}</strong><p>Model range ${usd(m.low_value_usd)} – ${usd(m.high_value_usd)} · ${esc(m.confidence)} model confidence · no token recorded in the ${esc(data.as_of)} snapshot</p></div><div class="metric-grid"><div class="metric"><label>TVL</label><b>${compact(row.tvl_usd)}</b></div><div class="metric"><label>7D change</label><b>${pct(row.change_7d)}</b></div><div class="metric"><label>Tracking age</label><b>${age(m.age_days)}</b></div><div class="metric"><label>Status</label><b>NO TOKEN REC.</b></div></div><div class="tabs">${detailTabs()}</div><div class="tab-panel">${panel}</div></div>`;
   }
 
+  function renderReference() {
+    const refs = data.reference_protocols ?? [];
+    const cex = refs.filter(r => r.reference_kind === 'cex_reference').length;
+    const bridges = refs.filter(r => r.reference_kind === 'bridge_reference').length;
+    const staking = refs.filter(r => r.reference_kind === 'staking_boundary').length;
+    $('#reference-stats').innerHTML = [
+      ['Centralized exchanges', cex, 'reference only'],
+      ['Bridges', bridges, 'reference only'],
+      ['Staking boundary', staking, 'reference only'],
+      ['Total supported', data.counts.total_supported, `${data.counts.board_rows} launch board`]
+    ].map(([label,value,note]) => `<div class="stat"><label>${esc(label)}</label><strong>${esc(value)}</strong><small>${esc(note)}</small></div>`).join('');
+    const q = state.referenceSearch.trim().toLowerCase();
+    const rows = refs.filter(r => {
+      if (q && !`${r.name} ${r.slug} ${r.category} ${r.chains.join(' ')} ${r.products.join(' ')}`.toLowerCase().includes(q)) return false;
+      if (state.referenceKind !== 'all' && r.reference_kind !== state.referenceKind) return false;
+      if (state.referenceCategory !== 'all' && r.category !== state.referenceCategory) return false;
+      return true;
+    }).sort((a,b) => state.referenceSort === 'name' ? a.name.localeCompare(b.name) : b.tvl_usd-a.tvl_usd || a.name.localeCompare(b.name));
+    $('#reference-count').textContent = `${rows.length} / ${refs.length}`;
+    $('#reference-grid').innerHTML = rows.map(r => `<details class="reference-card" data-reference="${esc(r.slug)}"><summary><span class="reference-kind">${r.reference_kind === 'cex_reference' ? 'CENTRALIZED EXCHANGE' : r.reference_kind === 'staking_boundary' ? 'STAKING / RESTAKING BOUNDARY' : 'BRIDGE INFRASTRUCTURE'}</span><h3>${esc(r.name)}</h3><div class="reference-meta">${esc(r.category || 'Uncategorized')} · ${esc(r.chains.slice(0,4).join(', '))}${r.chains.length > 4 ? ' +' + (r.chains.length-4) : ''}</div><div class="reference-tvl">${compact(r.tvl_usd)}</div><p class="reference-purpose">${esc(r.purpose)}</p></summary><div class="reference-body"><h4>Products</h4><p>${esc(r.products.join(' · ') || 'See official sources below.')}</p><h4>Research interaction steps</h4><ol>${r.interaction_steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol><h4>Cost & time</h4><p>${esc(r.cost_time)}</p><h4>Risks</h4><ul>${r.risks.map(risk => `<li>${esc(risk)}</li>`).join('')}</ul><h4>Sources</h4>${r.sources.map(s => `<div class="source"><b>${esc(s.title)}</b><code>${esc(s.url)}</code><p>${esc(s.kind)} · ${esc(s.supports)}</p></div>`).join('')}</div></details>`).join('');
+    $('#reference-empty').hidden = rows.length !== 0;
+  }
+
   function renderMethod() {
     const method = data.methodology;
     $('#method-content').innerHTML = `<section class="method-card"><h2>Snapshot-derived by design</h2><p>${esc(method.summary)}</p><div class="formula">${esc(method.formula)}</div><h3>Parameters</h3><div class="driver"><span>Growth weight / cap</span><b>${method.parameters.growth_weight} / ±${method.parameters.growth_cap_pct}%</b></div><div class="driver"><span>Maturity weight / cap</span><b>${method.parameters.maturity_weight} / ${method.parameters.maturity_cap}×</b></div><div class="driver"><span>Category shrinkage prior</span><b>${method.parameters.prior_strength}</b></div><div class="callout"><strong>Sensitivity:</strong> ${data.sensitivity.cases} parameter variants put the top value at ${compact(data.sensitivity.top_value_usd[0])}–${compact(data.sensitivity.top_value_usd[1])} and the median at ${compact(data.sensitivity.median_value_usd[0])}–${compact(data.sensitivity.median_value_usd[1])}. Maximum mean absolute rank movement: ${data.sensitivity.max_mean_absolute_rank_movement.toFixed(1)} places.</div><h3>Tie policy</h3><p>${esc(method.tie_break)}. No artificial dollar perturbation is used.</p></section><section class="method-card"><h2>What the model assumes</h2><ul>${method.assumptions.map(a => `<li>${esc(a)}</li>`).join('')}</ul><h3>What it cannot know</h3><ul>${method.limitations.map(a => `<li>${esc(a)}</li>`).join('')}</ul></section><section class="method-card wide"><h2>Token-bearing comparables</h2><p>The board excludes ${data.counts.token_recorded} protocols with a token recorded in the snapshot. Their market-cap/TVL ratios calibrate the model; they are not launch candidates.</p><table class="benchmark-table"><thead><tr><th>Tokenized comparable</th><th>Category</th><th>TVL</th><th>Market cap</th></tr></thead><tbody>${data.tokenized_comparables.slice(0,12).map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.category ?? 'Uncategorized')}</td><td>${compact(p.tvl_usd)}</td><td>${compact(p.mcap_usd)}</td></tr>`).join('')}</tbody></table><div class="driver"><span>Standalone global median market cap / TVL</span><b>${data.global_benchmark.median_multiple.toFixed(3)}×</b></div><div class="driver"><span>Global interquartile range</span><b>${data.global_benchmark.p25_multiple.toFixed(3)}× – ${data.global_benchmark.p75_multiple.toFixed(3)}×</b></div><table class="benchmark-table"><thead><tr><th>Category</th><th>N</th><th>Median</th><th>P25</th><th>P75</th></tr></thead><tbody>${data.benchmarks.slice(0,18).map(b => `<tr><td>${esc(b.category)}</td><td>${b.n}</td><td>${b.median_multiple.toFixed(3)}×</td><td>${b.p25_multiple.toFixed(3)}×</td><td>${b.p75_multiple.toFixed(3)}×</td></tr>`).join('')}</tbody></table></section>`;
@@ -219,8 +245,10 @@
   function switchView(view) {
     $('#board-view').hidden = view !== 'board';
     $('#method-view').hidden = view !== 'method';
+    $('#reference-view').hidden = view !== 'reference';
     $$('.nav-button').forEach(button => button.classList.toggle('active', button.dataset.view === view));
     if (view === 'method') renderMethod();
+    if (view === 'reference') renderReference();
   }
 
   $('#search').addEventListener('input', event => { state.search = event.target.value; renderBoard(); });
@@ -258,6 +286,15 @@
   $('#compare-open').addEventListener('click', openCompare);
   $('#compare-panel').addEventListener('click', event => { if (event.target.closest('[data-action="close-compare"]')) closeCompare(); });
   $('#compare-backdrop').addEventListener('click', event => { if (event.target === event.currentTarget) closeCompare(); });
+  $('#reference-search').addEventListener('input', event => { state.referenceSearch = event.target.value; renderReference(); });
+  $('#reference-kind').addEventListener('change', event => { state.referenceKind = event.target.value; renderReference(); });
+  $('#reference-category').addEventListener('change', event => { state.referenceCategory = event.target.value; renderReference(); });
+  $('#reference-sort').addEventListener('change', event => { state.referenceSort = event.target.value; renderReference(); });
+  $('#reference-reset').addEventListener('click', () => {
+    Object.assign(state,{referenceSearch:'',referenceKind:'all',referenceCategory:'all',referenceSort:'tvl'});
+    $('#reference-search').value = ''; $('#reference-kind').value = 'all'; $('#reference-category').value = 'all'; $('#reference-sort').value = 'tvl';
+    renderReference();
+  });
   $$('.nav-button').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;

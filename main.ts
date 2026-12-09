@@ -70,7 +70,9 @@ if (out === resolve(sep) || out === ROOT || ROOT.startsWith(`${out}${sep}`) || p
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const guides = readGuides(join(ROOT, 'data', 'farm-guides.jsonl'));
-const { board, radar } = buildRadar(snapshot, guides);
+const referencePath = join(ROOT, 'data', 'reference-protocols.jsonl');
+const references = existsSync(referencePath) ? readGuides(referencePath) : [];
+const { board, radar } = buildRadar(snapshot, guides, references);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: model produced a board the gate refuses: ${issue}\n`);
@@ -100,7 +102,8 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} snapshot protocols; ${snapshot.watchlist.length} watchlist; ` +
-  `${board.length} board rows (${radar.counts.watchlist_covered} watchlist + ${radar.counts.non_watchlist_rows} non-watchlist)\n` +
+  `${board.length} board rows (${radar.counts.watchlist_covered} watchlist + ${radar.counts.non_watchlist_rows} non-watchlist); ` +
+  `${references.length} infrastructure references; ${radar.counts.total_supported} total supported\n` +
   `token radar: ${dashboardFiles.length} dashboard files; ${shots.length} screenshots; output ${out}\n` +
   `token radar: elapsed ${Date.now() - STARTED_AT} ms; max RSS ${process.resourceUsage().maxRSS} KiB\n`,
 );

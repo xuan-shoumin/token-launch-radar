@@ -16,4 +16,6 @@ Each line is a JSON object with:
 - `sources`: official or reliable secondary URLs with what each supports.
 - `confidence`, `verified_at`: research confidence and verification date.
 
+`reference-protocols.jsonl` holds CEX and bridge infrastructure records that are researched and browseable but deliberately excluded from the launch ranking. They use `eligibility: "reference_only"` and a `reference_kind` of `cex_reference` or `bridge_reference`.
+
 The sealed snapshot remains the sole source of TVL, seven-day change, listing date, category, chains and token-record status. Research data never overrides a monetary score.
