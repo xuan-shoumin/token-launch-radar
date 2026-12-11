@@ -1,8 +1,8 @@
 # token-launch-radar
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/{owner}/{repo}/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/{owner}/{repo}/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/xuan-shoumin/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/xuan-shoumin/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
 Token Launch Radar is a deterministic Node 22 program and fully offline dashboard for researching DeFi protocols that record no token in the sealed DefiLlama snapshot. It covers the complete official watchlist, adds researched early finds, ranks them with a transparent implied-value model, and provides sourced, protocol-specific farm plans.
 
@@ -90,7 +90,7 @@ The tests cover formula recomputation, name independence, missing-value neutrali
 
 See [GITHUB-UPLOAD.md](GITHUB-UPLOAD.md) for the complete English upload walkthrough.
 
-Before a GitHub submission, replace `{owner}`, `{repo}`, and `{referral_code}` in the badge/footer links with the real account values:
+Before a GitHub submission, replace `xuan-shoumin`, `token-launch-radar`, and `j7v7hpka` in the badge/footer links with the real account values:
 
 ```sh
 node scripts/finalize-readme.mjs <github-owner> <repo> <makefun-referral-code>
